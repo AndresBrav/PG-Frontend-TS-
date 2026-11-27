@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import AppShell from '../../components/layout/AppShell';
 import PantallaCargando from '../../components/ui/PantallaCargando';
@@ -130,6 +130,12 @@ const ReporteGrupoPage = () => {
     const [fechaHasta, setFechaHasta] = useState(
         () => searchParams.get('hasta') ?? '',
     );
+    const [vistaActiva, setVistaActiva] = useState<'estudiantes' | 'ejercicios'>(() => {
+        const vista = searchParams.get('vista');
+        return vista === 'ejercicios' ? 'ejercicios' : 'estudiantes';
+    });
+    const [estudiantesExpandidos, setEstudiantesExpandidos] = useState<Set<number>>(new Set());
+    const [ejerciciosExpandidos, setEjerciciosExpandidos] = useState<Set<number>>(new Set());
     const rolReporte =
         usuario?.rol === 'profesor' || usuario?.rol === 'admin'
             ? usuario.rol
@@ -198,6 +204,14 @@ const ReporteGrupoPage = () => {
                 if (
                     tipoActivo !== 'todos' &&
                     ejercicio.tipo !== tipoActivo
+                ) {
+                    return false;
+                }
+
+                if (
+                    vistaActiva === 'ejercicios' &&
+                    busqueda.trim() &&
+                    !ejercicio.titulo.toLowerCase().includes(busqueda.trim().toLowerCase())
                 ) {
                     return false;
                 }
@@ -302,6 +316,8 @@ const ReporteGrupoPage = () => {
             criterioFecha,
             fechaDesde,
             fechaHasta,
+            vistaActiva,
+            busqueda,
         ],
     );
 
@@ -325,6 +341,7 @@ const ReporteGrupoPage = () => {
                 .filter((estudiante) => {
                     const texto = `${estudiante.username} ${estudiante.codigo}`.toLowerCase();
                     if (
+                        vistaActiva === 'estudiantes' &&
                         busqueda.trim() &&
                         !texto.includes(busqueda.trim().toLowerCase())
                     ) {
@@ -446,6 +463,7 @@ const ReporteGrupoPage = () => {
             fechaDesde,
             fechaHasta,
             ejerciciosVisibles,
+            vistaActiva,
         ],
     );
 
@@ -486,6 +504,188 @@ const ReporteGrupoPage = () => {
             sinIniciar: tareasPosibles - completados - enProgreso,
         };
     }, [estudiantesVisibles, ejerciciosVisibles]);
+
+    const cumpleFiltroItem = (
+        ejercicio: ReporteGrupo['ejercicios'][0],
+        estudiante: ReporteGrupo['estudiantes'][0],
+        entrega: ReporteGrupo['entregas'][0] | undefined,
+    ) => {
+        if (
+            ejercicio.asignacion === 'seleccionados' &&
+            !ejercicio.estudiantes_asignados_ids?.includes(estudiante.id)
+        ) {
+            return false;
+        }
+
+        if (
+            temarioActivo !== 'todos' &&
+            ejercicio.temario_id !== Number(temarioActivo)
+        ) {
+            return false;
+        }
+
+        if (tipoActivo !== 'todos' && ejercicio.tipo !== tipoActivo) {
+            return false;
+        }
+
+        const hoy = new Date();
+        const completado = Boolean(entrega?.completado);
+        const enProgreso = Boolean(entrega && !entrega.completado && entrega.estado_tablero);
+        const sinIniciar = !entrega || (!entrega.completado && !entrega.estado_tablero);
+        const calificado = Boolean(entrega && entrega.calificacion !== null && entrega.calificacion !== undefined);
+        const porCalificar = completado && !calificado;
+
+        let esVencido = false;
+        if (ejercicio.fecha_limite) {
+            const limite = new Date(`${ejercicio.fecha_limite}T23:59:59`);
+            esVencido = limite < hoy && !completado;
+        }
+
+        if (estadoActivo === 'resueltos' && !completado) return false;
+        if (estadoActivo === 'no_resueltos' && completado) return false;
+        if (estadoActivo === 'en_progreso' && !enProgreso) return false;
+        if (estadoActivo === 'sin_iniciar' && !sinIniciar) return false;
+        if (estadoActivo === 'por_calificar' && !porCalificar) return false;
+        if (estadoActivo === 'calificados' && !calificado) return false;
+        if (estadoActivo === 'vencidos' && !esVencido) return false;
+
+        if (fechaDesde || fechaHasta) {
+            if (criterioFecha === 'creacion') {
+                if (!fechaEnRango(ejercicio.createdAt, fechaDesde, fechaHasta)) return false;
+            } else if (criterioFecha === 'limite') {
+                if (!ejercicio.fecha_limite) return false;
+                if (!fechaEnRango(`${ejercicio.fecha_limite}T23:59:59`, fechaDesde, fechaHasta)) return false;
+            } else if (criterioFecha === 'entrega') {
+                if (!entrega?.fecha_completado) return false;
+                if (!fechaEnRango(entrega.fecha_completado, fechaDesde, fechaHasta)) return false;
+            } else if (criterioFecha === 'actividad') {
+                if (!entrega?.ultima_actividad && !entrega?.updatedAt) return false;
+                const fAct = entrega.ultima_actividad || entrega.updatedAt;
+                if (!fechaEnRango(fAct, fechaDesde, fechaHasta)) return false;
+            } else if (criterioFecha === 'inscripcion') {
+                if (!fechaEnRango(estudiante.fecha_union, fechaDesde, fechaHasta)) return false;
+            }
+        }
+
+        return true;
+    };
+
+    const obtenerEjerciciosFiltradosEstudiante = (estudianteId: number) => {
+        if (!reporte) return [];
+        const estudiante = reporte.estudiantes.find((e) => e.id === estudianteId);
+        if (!estudiante) return [];
+
+        return reporte.ejercicios
+            .map((ejercicio) => {
+                const entrega = (reporte.entregas ?? []).find(
+                    (item) => item.usuario_id === estudianteId && item.ejercicio_id === ejercicio.id,
+                );
+                return { ejercicio, entrega };
+            })
+            .filter(({ ejercicio, entrega }) => cumpleFiltroItem(ejercicio, estudiante, entrega))
+            .map(({ ejercicio, entrega }) => {
+                let estadoItem: 'calificado' | 'por_calificar' | 'en_progreso' | 'sin_iniciar' | 'vencido' = 'sin_iniciar';
+                if (entrega?.completado) {
+                    estadoItem = entrega.calificacion !== null && entrega.calificacion !== undefined
+                        ? 'calificado'
+                        : 'por_calificar';
+                } else if (entrega && entrega.estado_tablero) {
+                    estadoItem = 'en_progreso';
+                } else if (ejercicio.fecha_limite) {
+                    const limite = new Date(`${ejercicio.fecha_limite}T23:59:59`);
+                    if (limite < new Date()) {
+                        estadoItem = 'vencido';
+                    }
+                }
+                return { ejercicio, entrega, estado: estadoItem };
+            });
+    };
+
+    const obtenerEstudiantesFiltradosEjercicio = (ejercicioId: number) => {
+        if (!reporte) return [];
+        const ejercicio = reporte.ejercicios.find((e) => e.id === ejercicioId);
+        if (!ejercicio) return [];
+
+        return reporte.estudiantes
+            .map((estudiante) => {
+                const entrega = (reporte.entregas ?? []).find(
+                    (item) => item.usuario_id === estudiante.id && item.ejercicio_id === ejercicioId,
+                );
+                return { estudiante, entrega };
+            })
+            .filter(({ estudiante, entrega }) => cumpleFiltroItem(ejercicio, estudiante, entrega))
+            .map(({ estudiante, entrega }) => {
+                let estadoItem: 'calificado' | 'por_calificar' | 'en_progreso' | 'sin_iniciar' | 'vencido' = 'sin_iniciar';
+                if (entrega?.completado) {
+                    estadoItem = entrega.calificacion !== null && entrega.calificacion !== undefined
+                        ? 'calificado'
+                        : 'por_calificar';
+                } else if (entrega && entrega.estado_tablero) {
+                    estadoItem = 'en_progreso';
+                } else if (ejercicio.fecha_limite) {
+                    const limite = new Date(`${ejercicio.fecha_limite}T23:59:59`);
+                    if (limite < new Date()) {
+                        estadoItem = 'vencido';
+                    }
+                }
+                return { estudiante, entrega, estado: estadoItem };
+            });
+    };
+
+    const alternarEstudianteExpandido = (estudianteId: number) => {
+        setEstudiantesExpandidos((prev) => {
+            const next = new Set(prev);
+            if (next.has(estudianteId)) {
+                next.delete(estudianteId);
+            } else {
+                next.add(estudianteId);
+            }
+            return next;
+        });
+    };
+
+    const alternarTodosEstudiantes = () => {
+        setEstudiantesExpandidos((prev) => {
+            if (prev.size === estudiantesVisibles.length) {
+                return new Set();
+            }
+            return new Set(estudiantesVisibles.map((e) => e.id));
+        });
+    };
+
+    const alternarEjercicioExpandido = (ejercicioId: number) => {
+        setEjerciciosExpandidos((prev) => {
+            const next = new Set(prev);
+            if (next.has(ejercicioId)) {
+                next.delete(ejercicioId);
+            } else {
+                next.add(ejercicioId);
+            }
+            return next;
+        });
+    };
+
+    const alternarTodosEjercicios = () => {
+        setEjerciciosExpandidos((prev) => {
+            if (prev.size === ejerciciosVisibles.length) {
+                return new Set();
+            }
+            return new Set(ejerciciosVisibles.map((e) => e.id));
+        });
+    };
+
+    const etiquetaFiltroParaDetalle = useMemo(() => {
+        switch (estadoActivo) {
+            case 'no_resueltos': return 'Ejercicios pendientes / no resueltos';
+            case 'resueltos': return 'Ejercicios completados';
+            case 'en_progreso': return 'Ejercicios en progreso';
+            case 'sin_iniciar': return 'Ejercicios sin iniciar';
+            case 'por_calificar': return 'Ejercicios por calificar';
+            case 'calificados': return 'Ejercicios calificados';
+            case 'vencidos': return 'Ejercicios vencidos sin entregar';
+            default: return 'Ejercicios filtrados';
+        }
+    }, [estadoActivo]);
 
     if (!rolReporte) return null;
 
@@ -556,6 +756,55 @@ const ReporteGrupoPage = () => {
                             </p>
                         </>
                     )}
+                </div>
+
+                <div className="flex border-b border-white/10">
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setVistaActiva('estudiantes');
+                            setBusqueda('');
+                        }}
+                        className={`flex items-center gap-2 border-b-2 px-6 py-3 text-sm font-bold transition-all ${
+                            vistaActiva === 'estudiantes'
+                                ? 'border-[#FF7C02] text-[#FF9A3D]'
+                                : 'border-transparent text-gray-400 hover:text-white'
+                        }`}
+                    >
+                        <span>👥 Reporte por Estudiantes</span>
+                        {reporte && (
+                            <span className={`rounded-full px-2 py-0.5 text-xs ${
+                                vistaActiva === 'estudiantes'
+                                    ? 'bg-[#FF7C02]/20 text-[#FF9A3D]'
+                                    : 'bg-white/10 text-gray-300'
+                            }`}>
+                                {estudiantesVisibles.length}
+                            </span>
+                        )}
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => {
+                            setVistaActiva('ejercicios');
+                            setBusqueda('');
+                        }}
+                        className={`flex items-center gap-2 border-b-2 px-6 py-3 text-sm font-bold transition-all ${
+                            vistaActiva === 'ejercicios'
+                                ? 'border-[#FF7C02] text-[#FF9A3D]'
+                                : 'border-transparent text-gray-400 hover:text-white'
+                        }`}
+                    >
+                        <span>📝 Reporte por Ejercicios</span>
+                        {reporte && (
+                            <span className={`rounded-full px-2 py-0.5 text-xs ${
+                                vistaActiva === 'ejercicios'
+                                    ? 'bg-[#FF7C02]/20 text-[#FF9A3D]'
+                                    : 'bg-white/10 text-gray-300'
+                            }`}>
+                                {ejerciciosVisibles.length}
+                            </span>
+                        )}
+                    </button>
                 </div>
 
                 {error ? (
@@ -661,13 +910,13 @@ const ReporteGrupoPage = () => {
                                     </select>
                                 </label>
                                 <label className="text-sm text-gray-300">
-                                    Buscar estudiante
+                                    {vistaActiva === 'estudiantes' ? 'Buscar estudiante' : 'Buscar ejercicio'}
                                     <input
                                         value={busqueda}
                                         onChange={(event) =>
                                             setBusqueda(event.target.value)
                                         }
-                                        placeholder="Nombre o código"
+                                        placeholder={vistaActiva === 'estudiantes' ? 'Nombre o código SIS' : 'Título de ejercicio'}
                                         className="mt-1 w-full rounded-xl border border-white/10 bg-[#181818] px-3 py-2 text-white placeholder:text-gray-600 focus:border-[#FF7C02] focus:outline-none"
                                     />
                                 </label>
@@ -755,7 +1004,8 @@ const ReporteGrupoPage = () => {
                             />
                         </section>
 
-                        <section className="reporte-seccion-impresion reporte-seccion-estudiantes-impresion rounded-2xl border border-white/10 bg-white/5 p-5 shadow-lg">
+                        {vistaActiva === 'estudiantes' && (
+                            <section className="reporte-seccion-impresion reporte-seccion-estudiantes-impresion rounded-2xl border border-white/10 bg-white/5 p-5 shadow-lg">
                             <header className="reporte-solo-impresion">
                                 <h1>Avance por estudiante</h1>
                                 <p>Grupo: {reporte.grupo.nombre}</p>
@@ -778,15 +1028,19 @@ const ReporteGrupoPage = () => {
                                 </p>
                             </header>
                             <div className="ocultar-en-impresion flex flex-wrap items-center justify-between gap-3">
-                                <div>
+                                <div className="flex flex-wrap items-center gap-3">
                                     <h2 className="text-xl font-bold text-white">
                                         Avance por estudiante
                                     </h2>
-                                    <p className="mt-1 text-sm text-gray-400">
-                                        Entregar y calificar se muestran por
-                                        separado. Los puntos corresponden solo
-                                        a ejercicios calificados.
-                                    </p>
+                                    <button
+                                        type="button"
+                                        onClick={alternarTodosEstudiantes}
+                                        className="rounded-lg border border-white/20 bg-white/5 px-2.5 py-1 text-xs font-semibold text-gray-300 transition-colors hover:border-white/40 hover:text-white"
+                                    >
+                                        {estudiantesExpandidos.size === estudiantesVisibles.length && estudiantesVisibles.length > 0
+                                            ? 'Colapsar todos'
+                                            : 'Expandir todos'}
+                                    </button>
                                 </div>
                                 <span className="text-xs text-gray-400">
                                     {resumenVisible.enProgreso} en progreso ·{' '}
@@ -846,81 +1100,188 @@ const ReporteGrupoPage = () => {
                                                         codigo,
                                                         correo,
                                                         metricas,
-                                                    }) => (
-                                                        <tr
-                                                            key={estudianteId}
-                                                            className="bg-[#181818]"
-                                                        >
-                                                            <td className="rounded-l-xl px-3 py-3">
-                                                                <span className="font-semibold text-white">
-                                                                    {username}
-                                                                </span>
-                                                                <span className="mt-1 block font-mono text-xs text-gray-500">
-                                                                    {codigo}
-                                                                </span>
-                                                                {correo && (
-                                                                    <span className="mt-0.5 block text-xs text-gray-400">
-                                                                        {correo}
-                                                                    </span>
-                                                                )}
-                                                                <Link
-                                                                    to={`/grupos/${id}/reporte/estudiantes/${estudianteId}?${new URLSearchParams(
-                                                                        {
-                                                                            temario: temarioActivo,
-                                                                            tipo: tipoActivo,
-                                                                            estado: estadoActivo,
-                                                                            q: busqueda,
-                                                                            fecha: criterioFecha,
-                                                                            desde: fechaDesde,
-                                                                            hasta: fechaHasta,
-                                                                        },
-                                                                    ).toString()}`}
-                                                                    className="mt-2 inline-flex rounded-lg border border-[#FF7C02]/40 px-2.5 py-1 text-xs font-medium text-[#FF9A3D] hover:bg-[#FF7C02]/10"
-                                                                >
-                                                                    Ver detalle
-                                                                </Link>
-                                                            </td>
-                                                            <td className="px-3 py-3">
-                                                                <div className="flex items-center gap-2">
-                                                                    <div className="h-2 w-24 overflow-hidden rounded-full bg-white/10">
-                                                                        <div
-                                                                            className="h-full rounded-full bg-[#FF7C02]"
-                                                                            style={{
-                                                                                width: `${metricas.avancePorcentaje}%`,
-                                                                            }}
-                                                                        />
-                                                                    </div>
-                                                                    <span className="text-gray-300">
-                                                                        {metricas.completados}/
+                                                    }) => {
+                                                        const estaExpandido = estudiantesExpandidos.has(estudianteId);
+                                                        const ejerciciosEstudiante = obtenerEjerciciosFiltradosEstudiante(estudianteId);
+                                                        return (
+                                                            <React.Fragment key={estudianteId}>
+                                                                <tr className="bg-[#181818]">
+                                                                    <td className="rounded-l-xl px-3 py-3">
+                                                                        <span className="font-semibold text-white">
+                                                                            {username}
+                                                                        </span>
+                                                                        <span className="mt-1 block font-mono text-xs text-gray-500">
+                                                                            {codigo}
+                                                                        </span>
+                                                                        {correo && (
+                                                                            <span className="mt-0.5 block text-xs text-gray-400">
+                                                                                {correo}
+                                                                            </span>
+                                                                        )}
+                                                                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                                                                            <Link
+                                                                                to={`/grupos/${id}/reporte/estudiantes/${estudianteId}?${new URLSearchParams(
+                                                                                    {
+                                                                                        temario: temarioActivo,
+                                                                                        tipo: tipoActivo,
+                                                                                        estado: estadoActivo,
+                                                                                        q: busqueda,
+                                                                                        fecha: criterioFecha,
+                                                                                        desde: fechaDesde,
+                                                                                        hasta: fechaHasta,
+                                                                                    },
+                                                                                ).toString()}`}
+                                                                                className="inline-flex rounded-lg border border-[#FF7C02]/40 px-2.5 py-1 text-xs font-medium text-[#FF9A3D] hover:bg-[#FF7C02]/10"
+                                                                            >
+                                                                                Ver detalle
+                                                                            </Link>
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => alternarEstudianteExpandido(estudianteId)}
+                                                                                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+                                                                                    estaExpandido
+                                                                                        ? 'bg-[#FF7C02] text-black shadow-sm'
+                                                                                        : 'border border-white/20 bg-white/5 text-gray-300 hover:border-white/40 hover:text-white'
+                                                                                }`}
+                                                                            >
+                                                                                <span>{estaExpandido ? '▲ Ocultar' : '▼ Ver'} {etiquetaFiltroParaDetalle}</span>
+                                                                                <span className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
+                                                                                    estaExpandido ? 'bg-black/20 text-black' : 'bg-white/10 text-white'
+                                                                                }`}>
+                                                                                    {ejerciciosEstudiante.length}
+                                                                                </span>
+                                                                            </button>
+                                                                        </div>
+                                                                    </td>
+                                                                    <td className="px-3 py-3">
+                                                                        <div className="flex items-center gap-2">
+                                                                            <div className="h-2 w-24 overflow-hidden rounded-full bg-white/10">
+                                                                                <div
+                                                                                    className="h-full rounded-full bg-[#FF7C02]"
+                                                                                    style={{
+                                                                                        width: `${metricas.avancePorcentaje}%`,
+                                                                                    }}
+                                                                                />
+                                                                            </div>
+                                                                            <span className="text-gray-300">
+                                                                                {metricas.completados}/
+                                                                                {metricas.ejerciciosTotales}{' '}
+                                                                                (
+                                                                                {metricas.avancePorcentaje}
+                                                                                %)
+                                                                            </span>
+                                                                        </div>
+                                                                    </td>
+                                                                    <td className="px-3 py-3 text-xs text-gray-300">
+                                                                        {metricas.enProgreso}{' '}
+                                                                        en progreso ·{' '}
+                                                                        {metricas.sinIniciar}{' '}
+                                                                        sin iniciar
+                                                                    </td>
+                                                                    <td className="px-3 py-3 text-xs text-gray-300">
+                                                                        {metricas.calificados}/
                                                                         {metricas.ejerciciosTotales}{' '}
-                                                                        (
-                                                                        {metricas.avancePorcentaje}
-                                                                        %)
-                                                                    </span>
-                                                                </div>
-                                                            </td>
-                                                            <td className="px-3 py-3 text-xs text-gray-300">
-                                                                {metricas.enProgreso}{' '}
-                                                                en progreso ·{' '}
-                                                                {metricas.sinIniciar}{' '}
-                                                                sin iniciar
-                                                            </td>
-                                                            <td className="px-3 py-3 text-xs text-gray-300">
-                                                                {metricas.calificados}/
-                                                                {metricas.ejerciciosTotales}{' '}
-                                                                calificados ·{' '}
-                                                                {metricas.puntosCalificados}
-                                                                /
-                                                                {metricas.puntosMaximosCalificados}{' '}
-                                                                pts
-                                                            </td>
-                                                            <td className="rounded-r-xl px-3 py-3 text-xs text-gray-400">
-                                                                {formatearFechaHora(
-                                                                    metricas.ultimaActividad,
+                                                                        calificados ·{' '}
+                                                                        {metricas.puntosCalificados}
+                                                                        /
+                                                                        {metricas.puntosMaximosCalificados}{' '}
+                                                                        pts
+                                                                    </td>
+                                                                    <td className="rounded-r-xl px-3 py-3 text-xs text-gray-400">
+                                                                        {formatearFechaHora(
+                                                                            metricas.ultimaActividad,
+                                                                        )}
+                                                                    </td>
+                                                                </tr>
+                                                                {estaExpandido && (
+                                                                    <tr className="bg-[#121212]">
+                                                                        <td colSpan={5} className="rounded-xl border border-white/10 p-4">
+                                                                            <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2">
+                                                                                <h4 className="text-xs font-bold uppercase tracking-wider text-[#FF9A3D]">
+                                                                                    {etiquetaFiltroParaDetalle} de {username} ({ejerciciosEstudiante.length})
+                                                                                </h4>
+                                                                                <span className="text-xs text-gray-400">
+                                                                                    Filtro activo: {etiquetaFiltroParaDetalle}
+                                                                                </span>
+                                                                            </div>
+                                                                            {ejerciciosEstudiante.length === 0 ? (
+                                                                                <p className="py-2 text-center text-xs text-gray-400 italic">
+                                                                                    No hay ejercicios que coincidan con los filtros seleccionados para este estudiante.
+                                                                                </p>
+                                                                            ) : (
+                                                                                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                                                                                    {ejerciciosEstudiante.map(({ ejercicio, entrega, estado }) => (
+                                                                                        <div
+                                                                                            key={ejercicio.id}
+                                                                                            className="flex flex-col justify-between rounded-lg border border-white/10 bg-[#1e1e1e] p-3 text-xs hover:border-[#FF7C02]/40"
+                                                                                        >
+                                                                                            <div>
+                                                                                                <div className="flex items-start justify-between gap-2">
+                                                                                                    <span className="font-semibold text-white">
+                                                                                                        {ejercicio.titulo}
+                                                                                                    </span>
+                                                                                                    <span className="shrink-0 rounded bg-white/10 px-1.5 py-0.5 text-[10px] uppercase font-bold text-gray-300">
+                                                                                                        {ejercicio.tipo}
+                                                                                                    </span>
+                                                                                                </div>
+                                                                                                <span className="mt-1 block text-[11px] text-gray-400">
+                                                                                                    Temario: {ejercicio.temario}
+                                                                                                </span>
+                                                                                            </div>
+                                                                                            <div className="mt-3 flex items-center justify-between border-t border-white/5 pt-2 text-[11px]">
+                                                                                                <div className="flex items-center gap-1.5">
+                                                                                                    <span
+                                                                                                        className={`inline-block h-2 w-2 rounded-full ${
+                                                                                                            estado === 'calificado'
+                                                                                                                ? 'bg-emerald-400'
+                                                                                                                : estado === 'por_calificar'
+                                                                                                                  ? 'bg-sky-400'
+                                                                                                                  : estado === 'en_progreso'
+                                                                                                                    ? 'bg-amber-400'
+                                                                                                                    : 'bg-gray-500'
+                                                                                                        }`}
+                                                                                                    />
+                                                                                                    <span className="font-medium capitalize text-gray-300">
+                                                                                                        {estado === 'por_calificar'
+                                                                                                            ? 'Por calificar'
+                                                                                                            : estado === 'sin_iniciar'
+                                                                                                              ? 'Sin iniciar'
+                                                                                                              : estado === 'en_progreso'
+                                                                                                                ? 'En progreso'
+                                                                                                                : estado}
+                                                                                                    </span>
+                                                                                                </div>
+                                                                                                {entrega && entrega.calificacion !== null && (
+                                                                                                    <span className="font-bold text-[#FF9A3D]">
+                                                                                                        {entrega.calificacion} / {ejercicio.puntos} pts
+                                                                                                    </span>
+                                                                                                )}
+                                                                                            </div>
+                                                                                            <div className="mt-2.5 flex items-center justify-between pt-1">
+                                                                                                <span className="text-[10px] text-gray-500">
+                                                                                                    {entrega?.fecha_completado
+                                                                                                        ? `Entregado: ${formatearFechaHora(entrega.fecha_completado)}`
+                                                                                                        : entrega?.updatedAt
+                                                                                                          ? `Actividad: ${formatearFechaHora(entrega.updatedAt)}`
+                                                                                                          : 'Sin entregas'}
+                                                                                                </span>
+                                                                                                <Link
+                                                                                                    to={`/grupos/${id}/ejercicios/${ejercicio.id}/${ejercicio.tipo === 'pseudocodigo' ? 'pseudocodigo' : 'diagrama'}?revisarEstudiante=${estudianteId}`}
+                                                                                                    className="font-medium text-[#FF7C02] hover:underline"
+                                                                                                >
+                                                                                                    Ver tablero ➔
+                                                                                                </Link>
+                                                                                            </div>
+                                                                                        </div>
+                                                                                    ))}
+                                                                                </div>
+                                                                            )}
+                                                                        </td>
+                                                                    </tr>
                                                                 )}
-                                                            </td>
-                                                        </tr>
-                                                    ),
+                                                            </React.Fragment>
+                                                        );
+                                                    },
                                                 )}
                                             </tbody>
                                         </table>
@@ -990,8 +1351,10 @@ const ReporteGrupoPage = () => {
                                 </>
                             )}
                         </section>
+                        )}
 
-                        <section className="reporte-seccion-impresion reporte-seccion-ejercicios-impresion rounded-2xl border border-white/10 bg-white/5 p-5 shadow-lg">
+                        {vistaActiva === 'ejercicios' && (
+                            <section className="reporte-seccion-impresion reporte-seccion-ejercicios-impresion rounded-2xl border border-white/10 bg-white/5 p-5 shadow-lg">
                             <header className="reporte-solo-impresion">
                                 <h1>Avance por ejercicio</h1>
                                 <p>Grupo: {reporte.grupo.nombre}</p>
@@ -1010,9 +1373,20 @@ const ReporteGrupoPage = () => {
                                 </p>
                             </header>
                             <div className="ocultar-en-impresion flex flex-wrap items-center justify-between gap-3">
-                                <h2 className="text-xl font-bold text-white">
-                                    Avance por ejercicio
-                                </h2>
+                                <div className="flex flex-wrap items-center gap-3">
+                                    <h2 className="text-xl font-bold text-white">
+                                        Avance por ejercicio
+                                    </h2>
+                                    <button
+                                        type="button"
+                                        onClick={alternarTodosEjercicios}
+                                        className="rounded-lg border border-white/20 bg-white/5 px-2.5 py-1 text-xs font-semibold text-gray-300 transition-colors hover:border-white/40 hover:text-white"
+                                    >
+                                        {ejerciciosExpandidos.size === ejerciciosVisibles.length && ejerciciosVisibles.length > 0
+                                            ? 'Colapsar todos'
+                                            : 'Expandir todos'}
+                                    </button>
+                                </div>
                                 <button
                                     type="button"
                                     onClick={() =>
@@ -1065,55 +1439,164 @@ const ReporteGrupoPage = () => {
                                             </thead>
                                             <tbody>
                                                 {ejerciciosVisibles.map(
-                                                    (ejercicio) => (
-                                                        <tr
-                                                            key={ejercicio.id}
-                                                            className="bg-[#181818]"
-                                                        >
-                                                            <td className="rounded-l-xl px-3 py-3">
-                                                                <span className="font-semibold text-white">
-                                                                    {ejercicio.titulo}
-                                                                </span>
-                                                                <span className="mt-1 block text-xs text-gray-500">
-                                                                    {ejercicio.temario}
-                                                                </span>
-                                                            </td>
-                                                            <td className="px-3 py-3 text-[#FF7C02]">
-                                                                {ejercicio.puntos}{' '}
-                                                                pts
-                                                            </td>
-                                                            <td className="px-3 py-3 text-emerald-300">
-                                                                {ejercicio.completados}
-                                                            </td>
-                                                            <td className="px-3 py-3 text-amber-300">
-                                                                {ejercicio.enProgreso}
-                                                            </td>
-                                                            <td className="px-3 py-3 text-gray-400">
-                                                                {ejercicio.sinIniciar}
-                                                            </td>
-                                                            <td className="px-3 py-3 text-sky-300">
-                                                                {ejercicio.pendientesCalificar}
-                                                            </td>
-                                                            <td className="rounded-r-xl px-3 py-3">
-                                                                <Link
-                                                                    to={`/grupos/${id}/reporte/ejercicios/${ejercicio.id}?${new URLSearchParams(
-                                                                        {
-                                                                            temario: temarioActivo,
-                                                                            tipo: tipoActivo,
-                                                                            estado: estadoActivo,
-                                                                            q: busqueda,
-                                                                            fecha: criterioFecha,
-                                                                            desde: fechaDesde,
-                                                                            hasta: fechaHasta,
-                                                                        },
-                                                                    ).toString()}`}
-                                                                    className="inline-flex rounded-lg bg-[#FF7C02] px-3 py-1.5 text-xs font-semibold text-black hover:brightness-110"
-                                                                >
-                                                                    Ver detalle
-                                                                </Link>
-                                                            </td>
-                                                        </tr>
-                                                    ),
+                                                    (ejercicio) => {
+                                                        const estaExpandido = ejerciciosExpandidos.has(ejercicio.id);
+                                                        const estudiantesEjercicio = obtenerEstudiantesFiltradosEjercicio(ejercicio.id);
+                                                        return (
+                                                            <React.Fragment key={ejercicio.id}>
+                                                                <tr className="bg-[#181818]">
+                                                                    <td className="rounded-l-xl px-3 py-3">
+                                                                        <span className="font-semibold text-white">
+                                                                            {ejercicio.titulo}
+                                                                        </span>
+                                                                        <span className="mt-1 block text-xs text-gray-500">
+                                                                            {ejercicio.temario} · <span className="uppercase">{ejercicio.tipo}</span>
+                                                                        </span>
+                                                                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => alternarEjercicioExpandido(ejercicio.id)}
+                                                                                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition-colors ${
+                                                                                    estaExpandido
+                                                                                        ? 'bg-[#FF7C02] text-black shadow-sm'
+                                                                                        : 'border border-white/20 bg-white/5 text-gray-300 hover:border-white/40 hover:text-white'
+                                                                                }`}
+                                                                            >
+                                                                                <span>{estaExpandido ? '▲ Ocultar' : '▼ Ver'} estudiantes</span>
+                                                                                <span className={`rounded-full px-1.5 py-0.2 text-[10px] font-bold ${
+                                                                                    estaExpandido ? 'bg-black/20 text-black' : 'bg-white/10 text-white'
+                                                                                }`}>
+                                                                                    {estudiantesEjercicio.length}
+                                                                                </span>
+                                                                            </button>
+                                                                        </div>
+                                                                    </td>
+                                                                    <td className="px-3 py-3 text-[#FF7C02]">
+                                                                        {ejercicio.puntos}{' '}
+                                                                        pts
+                                                                    </td>
+                                                                    <td className="px-3 py-3 text-emerald-300">
+                                                                        {ejercicio.completados}
+                                                                    </td>
+                                                                    <td className="px-3 py-3 text-amber-300">
+                                                                        {ejercicio.enProgreso}
+                                                                    </td>
+                                                                    <td className="px-3 py-3 text-gray-400">
+                                                                        {ejercicio.sinIniciar}
+                                                                    </td>
+                                                                    <td className="px-3 py-3 text-sky-300">
+                                                                        {ejercicio.pendientesCalificar}
+                                                                    </td>
+                                                                    <td className="rounded-r-xl px-3 py-3">
+                                                                        <Link
+                                                                            to={`/grupos/${id}/reporte/ejercicios/${ejercicio.id}?${new URLSearchParams(
+                                                                                {
+                                                                                    temario: temarioActivo,
+                                                                                    tipo: tipoActivo,
+                                                                                    estado: estadoActivo,
+                                                                                    q: busqueda,
+                                                                                    fecha: criterioFecha,
+                                                                                    desde: fechaDesde,
+                                                                                    hasta: fechaHasta,
+                                                                                },
+                                                                            ).toString()}`}
+                                                                            className="inline-flex rounded-lg bg-[#FF7C02] px-3 py-1.5 text-xs font-semibold text-black hover:brightness-110"
+                                                                        >
+                                                                            Ver detalle
+                                                                        </Link>
+                                                                    </td>
+                                                                </tr>
+                                                                {estaExpandido && (
+                                                                    <tr className="bg-[#121212]">
+                                                                        <td colSpan={7} className="rounded-xl border border-white/10 p-4">
+                                                                            <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2">
+                                                                                <h4 className="text-xs font-bold uppercase tracking-wider text-[#FF9A3D]">
+                                                                                    Estudiantes ({estudiantesEjercicio.length}) · {ejercicio.titulo}
+                                                                                </h4>
+                                                                                <span className="text-xs text-gray-400">
+                                                                                    Filtro activo: {etiquetaFiltroParaDetalle}
+                                                                                </span>
+                                                                            </div>
+                                                                            {estudiantesEjercicio.length === 0 ? (
+                                                                                <p className="py-2 text-center text-xs text-gray-400 italic">
+                                                                                    No hay estudiantes que coincidan con los filtros seleccionados para este ejercicio.
+                                                                                </p>
+                                                                            ) : (
+                                                                                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                                                                                    {estudiantesEjercicio.map(({ estudiante, entrega, estado }) => (
+                                                                                        <div
+                                                                                            key={estudiante.id}
+                                                                                            className="flex flex-col justify-between rounded-lg border border-white/10 bg-[#1e1e1e] p-3 text-xs hover:border-[#FF7C02]/40"
+                                                                                        >
+                                                                                            <div>
+                                                                                                <div className="flex items-start justify-between gap-2">
+                                                                                                    <span className="font-semibold text-white">
+                                                                                                        {estudiante.username}
+                                                                                                    </span>
+                                                                                                    <span className="shrink-0 font-mono text-[11px] text-gray-400">
+                                                                                                        {estudiante.codigo}
+                                                                                                    </span>
+                                                                                                </div>
+                                                                                                {estudiante.correo && (
+                                                                                                    <span className="mt-0.5 block text-[11px] text-gray-500">
+                                                                                                        {estudiante.correo}
+                                                                                                    </span>
+                                                                                                )}
+                                                                                            </div>
+                                                                                            <div className="mt-3 flex items-center justify-between border-t border-white/5 pt-2 text-[11px]">
+                                                                                                <div className="flex items-center gap-1.5">
+                                                                                                    <span
+                                                                                                        className={`inline-block h-2 w-2 rounded-full ${
+                                                                                                            estado === 'calificado'
+                                                                                                                ? 'bg-emerald-400'
+                                                                                                                : estado === 'por_calificar'
+                                                                                                                  ? 'bg-sky-400'
+                                                                                                                  : estado === 'en_progreso'
+                                                                                                                    ? 'bg-amber-400'
+                                                                                                                    : 'bg-gray-500'
+                                                                                                        }`}
+                                                                                                    />
+                                                                                                    <span className="font-medium capitalize text-gray-300">
+                                                                                                        {estado === 'por_calificar'
+                                                                                                            ? 'Por calificar'
+                                                                                                            : estado === 'sin_iniciar'
+                                                                                                              ? 'Sin iniciar'
+                                                                                                              : estado === 'en_progreso'
+                                                                                                                ? 'En progreso'
+                                                                                                                : estado}
+                                                                                                    </span>
+                                                                                                </div>
+                                                                                                {entrega && entrega.calificacion !== null && (
+                                                                                                    <span className="font-bold text-[#FF9A3D]">
+                                                                                                        {entrega.calificacion} / {ejercicio.puntos} pts
+                                                                                                    </span>
+                                                                                                )}
+                                                                                            </div>
+                                                                                            <div className="mt-2.5 flex items-center justify-between pt-1">
+                                                                                                <span className="text-[10px] text-gray-500">
+                                                                                                    {entrega?.fecha_completado
+                                                                                                        ? `Entregado: ${formatearFechaHora(entrega.fecha_completado)}`
+                                                                                                        : entrega?.updatedAt
+                                                                                                          ? `Actividad: ${formatearFechaHora(entrega.updatedAt)}`
+                                                                                                          : 'Sin entregas'}
+                                                                                                </span>
+                                                                                                <Link
+                                                                                                    to={`/grupos/${id}/ejercicios/${ejercicio.id}/${ejercicio.tipo === 'pseudocodigo' ? 'pseudocodigo' : 'diagrama'}?revisarEstudiante=${estudiante.id}`}
+                                                                                                    className="font-medium text-[#FF7C02] hover:underline"
+                                                                                                >
+                                                                                                    Ver tablero ➔
+                                                                                                </Link>
+                                                                                            </div>
+                                                                                        </div>
+                                                                                    ))}
+                                                                                </div>
+                                                                            )}
+                                                                        </td>
+                                                                    </tr>
+                                                                )}
+                                                            </React.Fragment>
+                                                        );
+                                                    },
                                                 )}
                                             </tbody>
                                         </table>
@@ -1164,6 +1647,7 @@ const ReporteGrupoPage = () => {
                                 </>
                             )}
                         </section>
+                        )}
 
                     </>
                 ) : null}
