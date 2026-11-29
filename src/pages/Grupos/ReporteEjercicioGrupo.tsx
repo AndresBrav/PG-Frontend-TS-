@@ -28,21 +28,22 @@ import useCerrarSesion from '../../hooks/useCerrarSesion';
 import type { EjercicioGrupo, ReporteGrupo } from '../../types/dominio';
 import { formatearFecha, formatearFechaHora } from '../../utils/fechas';
 import { imprimirSeccionReporte } from '../../utils/imprimirReporte';
+import {
+    clasificarEntregaReporte,
+    cumpleFiltroEstadoReporte,
+    cumpleFiltroFechaReporte,
+    type CriterioFechaReporte,
+    type EstadoEntregaReporte,
+    type FiltroEstadoReporte,
+} from '../../utils/reporteGrupo';
 
 type EstadoEstudiante =
     | 'resuelto'
     | 'en_progreso'
     | 'sin_iniciar';
 
-type FiltroEstado =
-    | 'todos'
-    | 'resueltos'
-    | 'no_resueltos'
-    | 'en_progreso'
-    | 'sin_iniciar'
-    | 'por_calificar'
-    | 'calificados'
-    | 'vencidos';
+type FiltroEstado = FiltroEstadoReporte;
+type CriterioFecha = CriterioFechaReporte;
 
 const estadosValidos: FiltroEstado[] = [
     'todos',
@@ -70,6 +71,7 @@ type FilaEstudiante = {
     estudiante: ReporteGrupo['estudiantes'][number];
     entrega: ReporteGrupo['entregas'][number] | undefined;
     estado: EstadoEstudiante;
+    estadoReporte: EstadoEntregaReporte;
     vencido: boolean;
 };
 
@@ -100,9 +102,31 @@ const ReporteEjercicioGrupo = () => {
     const [busqueda, setBusqueda] = useState(
         () =>
             searchParams.get('detalleEjercicioQ') ??
-            searchParams.get('q') ??
             '',
     );
+    const temarioFiltro = searchParams.get('temario') ?? 'todos';
+    const tipoParametro = searchParams.get('tipo');
+    const tipoFiltro =
+        tipoParametro === 'diagrama' || tipoParametro === 'pseudocodigo'
+            ? tipoParametro
+            : 'todos';
+    const criterioFechaParametro = searchParams.get('fecha');
+    const criteriosFechaValidos: CriterioFecha[] = [
+        'creacion',
+        'limite',
+        'entrega',
+        'actividad',
+        'inscripcion',
+    ];
+    const criterioFecha: CriterioFecha =
+        criterioFechaParametro &&
+        criteriosFechaValidos.includes(
+            criterioFechaParametro as CriterioFecha,
+        )
+            ? (criterioFechaParametro as CriterioFecha)
+            : 'entrega';
+    const fechaDesde = searchParams.get('desde') ?? '';
+    const fechaHasta = searchParams.get('hasta') ?? '';
     const [calificandoId, setCalificandoId] = useState<number | null>(null);
     const rolReporte =
         usuario?.rol === 'profesor' || usuario?.rol === 'admin'
@@ -189,11 +213,13 @@ const ReporteEjercicioGrupo = () => {
     const filas = useMemo<FilaEstudiante[]>(() => {
         if (!reporte || !ejercicio) return [];
 
-        const hoy = new Date();
-        hoy.setHours(23, 59, 59, 999);
-        const fechaLimite = ejercicio.fecha_limite
-            ? new Date(`${ejercicio.fecha_limite}T23:59:59`)
-            : null;
+        if (
+            (temarioFiltro !== 'todos' &&
+                ejercicio.temario_id !== Number(temarioFiltro)) ||
+            (tipoFiltro !== 'todos' && ejercicio.tipo !== tipoFiltro)
+        ) {
+            return [];
+        }
 
         const estudiantesAsignados = new Set(
             ejercicio.estudiantes_asignados_ids ?? [],
@@ -215,6 +241,10 @@ const ReporteEjercicioGrupo = () => {
                     entrega?.estado_tablero?.trim() ||
                         entrega?.ultima_actividad,
                 );
+                const estadoReporte = clasificarEntregaReporte(
+                    ejercicio,
+                    entrega,
+                );
 
                 return {
                     estudiante,
@@ -224,17 +254,17 @@ const ReporteEjercicioGrupo = () => {
                         : iniciado
                           ? 'en_progreso'
                           : 'sin_iniciar',
-                    vencido:
-                        !resuelto &&
-                        fechaLimite !== null &&
-                        fechaLimite < hoy,
+                    estadoReporte,
+                    vencido: estadoReporte === 'vencido',
                 };
             });
-    }, [reporte, ejercicio]);
+    }, [reporte, ejercicio, temarioFiltro, tipoFiltro]);
 
     const filasVisibles = useMemo(() => {
+        if (!ejercicio) return [];
         const termino = busqueda.trim().toLowerCase();
-        return filas.filter(({ estudiante, entrega, estado, vencido }) => {
+        return filas.filter((fila) => {
+            const { estudiante } = fila;
             const coincideBusqueda =
                 !termino ||
                 `${estudiante.username} ${estudiante.codigo}`
@@ -242,38 +272,41 @@ const ReporteEjercicioGrupo = () => {
                     .includes(termino);
             if (!coincideBusqueda) return false;
 
-            switch (filtroEstado) {
-                case 'resueltos':
-                    return estado === 'resuelto';
-                case 'no_resueltos':
-                    return estado !== 'resuelto';
-                case 'en_progreso':
-                    return estado === 'en_progreso';
-                case 'sin_iniciar':
-                    return estado === 'sin_iniciar';
-                case 'por_calificar':
-                    return Boolean(entrega?.completado && !entrega.calificado);
-                case 'calificados':
-                    return Boolean(entrega?.calificado);
-                case 'vencidos':
-                    return vencido;
-                default:
-                    return true;
-            }
+            return (
+                cumpleFiltroEstadoReporte(
+                    {
+                        entrega: fila.entrega,
+                        estado: fila.estadoReporte,
+                    },
+                    filtroEstado,
+                ) &&
+                cumpleFiltroFechaReporte(
+                    {
+                        ejercicio,
+                        estudiante,
+                        entrega: fila.entrega,
+                    },
+                    criterioFecha,
+                    fechaDesde,
+                    fechaHasta,
+                )
+            );
         });
-    }, [filas, filtroEstado, busqueda]);
+    }, [
+        filas,
+        filtroEstado,
+        busqueda,
+        ejercicio,
+        criterioFecha,
+        fechaDesde,
+        fechaHasta,
+    ]);
 
     const filasGrafica = useMemo<FilaGraficaReporte[]>(() => {
         if (!ejercicio) return [];
 
         const estados = filasVisibles.map(
-            ({ entrega, estado, vencido }): EstadoGraficaReporte => {
-                if (entrega?.completado) {
-                    return entrega.calificado ? 'calificado' : 'por_calificar';
-                }
-                if (vencido) return 'vencido';
-                return estado === 'en_progreso' ? 'en_progreso' : 'sin_iniciar';
-            },
+            ({ estadoReporte }): EstadoGraficaReporte => estadoReporte,
         );
 
         return [
@@ -439,9 +472,25 @@ const ReporteEjercicioGrupo = () => {
     const rutaRetorno = `/grupos/${id}/reporte${
         queryRetorno ? `?${queryRetorno}` : ''
     }`;
+    const temarioNombre =
+        temarioFiltro === 'todos'
+            ? 'Todos'
+            : (reporte?.temarios.find(
+                  (temario) => temario.id === Number(temarioFiltro),
+              )?.nombre ?? 'Temario seleccionado');
+    const etiquetaCriterioFecha: Record<CriterioFecha, string> = {
+        creacion: 'Creación del ejercicio',
+        limite: 'Fecha límite',
+        entrega: 'Fecha de entrega',
+        actividad: 'Última actividad',
+        inscripcion: 'Inscripción',
+    };
     const resumenFiltrosImpresion = [
         `Estado: ${etiquetasEstado[filtroEstado]}`,
         `Búsqueda: ${busqueda.trim() || 'Todos'}`,
+        `Temario: ${temarioNombre}`,
+        `Tipo: ${tipoFiltro === 'todos' ? 'Todos' : tipoFiltro}`,
+        `Fecha: ${etiquetaCriterioFecha[criterioFecha]} (${fechaDesde || '—'} a ${fechaHasta || '—'})`,
     ].join(' · ');
 
     return (
@@ -543,15 +592,15 @@ const ReporteEjercicioGrupo = () => {
                                 )}
                         </section>
 
-                        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+                        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
                             <TarjetaReporte
-                                titulo="Estudiantes"
-                                valor={filas.length}
+                                titulo="Estudiantes filtrados"
+                                valor={filasVisibles.length}
                             />
                             <TarjetaReporte
                                 titulo="Resolvieron"
                                 valor={
-                                    filas.filter(
+                                    filasVisibles.filter(
                                         (fila) => fila.estado === 'resuelto',
                                     ).length
                                 }
@@ -559,28 +608,39 @@ const ReporteEjercicioGrupo = () => {
                             <TarjetaReporte
                                 titulo="En progreso"
                                 valor={
-                                    filas.filter(
+                                    filasVisibles.filter(
                                         (fila) =>
-                                            fila.estado === 'en_progreso',
+                                            fila.estadoReporte ===
+                                            'en_progreso',
                                     ).length
                                 }
                             />
                             <TarjetaReporte
                                 titulo="Sin iniciar"
                                 valor={
-                                    filas.filter(
+                                    filasVisibles.filter(
                                         (fila) =>
-                                            fila.estado === 'sin_iniciar',
+                                            fila.estadoReporte ===
+                                            'sin_iniciar',
                                     ).length
                                 }
                             />
                             <TarjetaReporte
                                 titulo="Por calificar"
                                 valor={
-                                    filas.filter(
-                                        ({ entrega }) =>
-                                            entrega?.completado &&
-                                            !entrega.calificado,
+                                    filasVisibles.filter(
+                                        (fila) =>
+                                            fila.estadoReporte ===
+                                            'por_calificar',
+                                    ).length
+                                }
+                            />
+                            <TarjetaReporte
+                                titulo="Vencidos"
+                                valor={
+                                    filasVisibles.filter(
+                                        (fila) =>
+                                            fila.estadoReporte === 'vencido',
                                     ).length
                                 }
                             />
@@ -771,6 +831,7 @@ const ReporteEjercicioGrupo = () => {
                                                         <td className="px-3 py-3 text-xs text-gray-400">
                                                             {formatearFechaHora(
                                                                 entrega?.ultima_actividad ??
+                                                                    entrega?.fecha_completado ??
                                                                     null,
                                                             )}
                                                         </td>
@@ -782,9 +843,11 @@ const ReporteEjercicioGrupo = () => {
                                                             )}
                                                         </td>
                                                         <td className="px-3 py-3 text-xs text-gray-300">
-                                                            {entrega?.calificado
-                                                                ? `${entrega.puntos_profesor ?? 0}/${ejercicio.puntos} pts`
-                                                                : entrega?.completado
+                                                            {fila.estadoReporte ===
+                                                            'calificado'
+                                                                ? `${entrega?.puntos_profesor ?? 0}/${ejercicio.puntos} pts`
+                                                                : fila.estadoReporte ===
+                                                                  'por_calificar'
                                                                   ? 'Pendiente de calificar'
                                                                   : '—'}
                                                             {entrega?.comentario_profesor && (
@@ -839,7 +902,8 @@ const ReporteEjercicioGrupo = () => {
                                                                         {calificandoId ===
                                                                         estudiante.id
                                                                             ? 'Guardando…'
-                                                                            : entrega.calificado
+                                                                            : fila.estadoReporte ===
+                                                                              'calificado'
                                                                               ? 'Editar nota'
                                                                               : 'Calificar'}
                                                                     </button>

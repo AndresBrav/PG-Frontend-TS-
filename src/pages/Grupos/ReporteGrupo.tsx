@@ -23,63 +23,31 @@ import { obtenerReporteGrupo } from '../../api/reportesApi';
 import { TokenContext } from '../../Context/TokenContext';
 import { UsuarioContext } from '../../Context/UsuarioContext';
 import useCerrarSesion from '../../hooks/useCerrarSesion';
-import type { MetricasProgresoGrupo, ReporteGrupo } from '../../types/dominio';
+import type { ReporteGrupo } from '../../types/dominio';
 import { formatearFechaHora, formatearNumero } from '../../utils/fechas';
 import { imprimirSeccionReporte } from '../../utils/imprimirReporte';
+import {
+    calcularMetricasFiltradasReporte,
+    clasificarEntregaReporte,
+    cumpleFiltroEstadoReporte,
+    cumpleFiltroFechaEjercicioReporte,
+    cumpleFiltroFechaReporte,
+    fechaEnRangoReporte,
+    type CriterioFechaReporte,
+    type FilaReporteGrupo,
+    type FiltroEstadoReporte,
+    type MetricasFiltradasReporte,
+} from '../../utils/reporteGrupo';
 
-const METRICAS_VACIAS: MetricasProgresoGrupo = {
-    ejerciciosTotales: 0,
-    completados: 0,
-    enProgreso: 0,
-    sinIniciar: 0,
-    calificados: 0,
-    pendientesCalificar: 0,
-    puntosCalificados: 0,
-    puntosMaximosCalificados: 0,
-    avancePorcentaje: 0,
-    ultimaActividad: null,
+type EstadoReporte = FiltroEstadoReporte;
+type CriterioFecha = CriterioFechaReporte;
+
+type EstudianteVisible = ReporteGrupo['estudiantes'][number] & {
+    metricas: MetricasFiltradasReporte;
 };
 
-type EstadoReporte =
-    | 'todos'
-    | 'resueltos'
-    | 'no_resueltos'
-    | 'en_progreso'
-    | 'sin_iniciar'
-    | 'por_calificar'
-    | 'calificados'
-    | 'vencidos';
-
-type CriterioFecha =
-    | 'creacion'
-    | 'limite'
-    | 'entrega'
-    | 'actividad'
-    | 'inscripcion';
-
-const inicioDia = (fecha: string) => {
-    if (!fecha) return null;
-    const valor = new Date(`${fecha}T00:00:00`);
-    return Number.isNaN(valor.getTime()) ? null : valor;
-};
-
-const finDia = (fecha: string) => {
-    if (!fecha) return null;
-    const valor = new Date(`${fecha}T23:59:59`);
-    return Number.isNaN(valor.getTime()) ? null : valor;
-};
-
-const fechaEnRango = (valor: string | null, desde: string, hasta: string) => {
-    if (!valor) return false;
-    if (!desde && !hasta) return true;
-    const fecha = new Date(valor);
-    if (Number.isNaN(fecha.getTime())) return false;
-    const limiteDesde = inicioDia(desde);
-    const limiteHasta = finDia(hasta);
-    return (
-        (!limiteDesde || fecha >= limiteDesde) &&
-        (!limiteHasta || fecha <= limiteHasta)
-    );
+type EjercicioVisible = ReporteGrupo['ejercicios'][number] & {
+    vencidos: number;
 };
 
 const ReporteGrupoPage = () => {
@@ -174,7 +142,6 @@ const ReporteGrupoPage = () => {
                 );
                 if (activo) {
                     setReporte(datos);
-                    setTemarioActivo('todos');
                 }
             } catch (errorDesconocido) {
                 if (!activo) return;
@@ -200,516 +167,315 @@ const ReporteGrupoPage = () => {
         };
     }, [claveAcceso, id, rolReporte, cerrarSesion, navigate]);
 
-    const ejerciciosVisibles = useMemo(() => {
+    const filasBase = useMemo<FilaReporteGrupo[]>(() => {
         if (!reporte) return [];
-        const entregas = reporte.entregas ?? [];
-        const estudiantes = reporte.estudiantes;
-        const hoy = new Date();
-        hoy.setHours(23, 59, 59, 999);
 
-        return reporte.ejercicios.filter((ejercicio) => {
+        const entregasPorPar = new Map(
+            (reporte.entregas ?? []).map((entrega) => [
+                `${entrega.ejercicio_id}:${entrega.usuario_id}`,
+                entrega,
+            ]),
+        );
+        const ahora = new Date();
+        const filas: FilaReporteGrupo[] = [];
+
+        reporte.ejercicios.forEach((ejercicio) => {
             if (
                 temarioActivo !== 'todos' &&
                 ejercicio.temario_id !== Number(temarioActivo)
             ) {
-                return false;
+                return;
             }
             if (tipoActivo !== 'todos' && ejercicio.tipo !== tipoActivo) {
-                return false;
+                return;
             }
 
-            if (
-                vistaActiva === 'ejercicios' &&
-                busqueda.trim() &&
-                !ejercicio.titulo
-                    .toLowerCase()
-                    .includes(busqueda.trim().toLowerCase())
-            ) {
-                return false;
-            }
-
-            if (estadoActivo === 'resueltos' && ejercicio.completados === 0) {
-                return false;
-            }
-            if (
-                estadoActivo === 'no_resueltos' &&
-                ejercicio.sinIniciar + ejercicio.enProgreso === 0
-            ) {
-                return false;
-            }
-            if (estadoActivo === 'en_progreso' && ejercicio.enProgreso === 0) {
-                return false;
-            }
-            if (estadoActivo === 'sin_iniciar' && ejercicio.sinIniciar === 0) {
-                return false;
-            }
-            if (
-                estadoActivo === 'por_calificar' &&
-                ejercicio.pendientesCalificar === 0
-            ) {
-                return false;
-            }
-            if (estadoActivo === 'calificados' && ejercicio.calificados === 0) {
-                return false;
-            }
-            if (estadoActivo === 'vencidos') {
-                if (!ejercicio.fecha_limite) return false;
-                const limite = new Date(`${ejercicio.fecha_limite}T23:59:59`);
-                if (limite >= hoy) return false;
-            }
-
-            if (!fechaDesde && !fechaHasta) return true;
-            if (criterioFecha === 'creacion') {
-                return fechaEnRango(
-                    ejercicio.createdAt,
-                    fechaDesde,
-                    fechaHasta
-                );
-            }
-            if (criterioFecha === 'limite') {
-                return ejercicio.fecha_limite
-                    ? fechaEnRango(
-                          `${ejercicio.fecha_limite}T23:59:59`,
-                          fechaDesde,
-                          fechaHasta
-                      )
-                    : false;
-            }
-            if (criterioFecha === 'entrega') {
-                return entregas.some(
-                    (entrega) =>
-                        entrega.ejercicio_id === ejercicio.id &&
-                        entrega.completado &&
-                        fechaEnRango(
-                            entrega.fecha_completado,
-                            fechaDesde,
-                            fechaHasta
-                        )
-                );
-            }
-            if (criterioFecha === 'actividad') {
-                return entregas.some(
-                    (entrega) =>
-                        entrega.ejercicio_id === ejercicio.id &&
-                        fechaEnRango(
-                            entrega.ultima_actividad,
-                            fechaDesde,
-                            fechaHasta
-                        )
-                );
-            }
-            const inscripcionesEnRango = estudiantes.some(
-                (estudiante) =>
-                    fechaEnRango(
-                        estudiante.fecha_union,
-                        fechaDesde,
-                        fechaHasta
-                    ) &&
-                    entregas.some(
-                        (entrega) =>
-                            entrega.usuario_id === estudiante.id &&
-                            entrega.ejercicio_id === ejercicio.id
+            reporte.estudiantes.forEach((estudiante) => {
+                if (
+                    ejercicio.asignacion === 'seleccionados' &&
+                    !ejercicio.estudiantes_asignados_ids.includes(
+                        estudiante.id,
                     )
-            );
-            return inscripcionesEnRango;
+                ) {
+                    return;
+                }
+
+                const filaBase = {
+                    ejercicio,
+                    estudiante,
+                    entrega: entregasPorPar.get(
+                        `${ejercicio.id}:${estudiante.id}`,
+                    ),
+                };
+                if (
+                    !cumpleFiltroFechaReporte(
+                        filaBase,
+                        criterioFecha,
+                        fechaDesde,
+                        fechaHasta,
+                    )
+                ) {
+                    return;
+                }
+
+                filas.push({
+                    ...filaBase,
+                    estado: clasificarEntregaReporte(
+                        ejercicio,
+                        filaBase.entrega,
+                        ahora,
+                    ),
+                });
+            });
         });
+
+        return filas;
     }, [
         reporte,
         temarioActivo,
         tipoActivo,
-        estadoActivo,
         criterioFecha,
         fechaDesde,
         fechaHasta,
-        vistaActiva,
-        busqueda,
     ]);
 
-    const estudiantesVisibles = useMemo(() => {
-        const hoy = new Date();
-        hoy.setHours(23, 59, 59, 999);
+    const filasCoincidentes = useMemo(() => {
+        const termino = busqueda.trim().toLowerCase();
+        return filasBase.filter((fila) => {
+            if (!cumpleFiltroEstadoReporte(fila, estadoActivo)) return false;
+            if (!termino) return true;
 
-        return (reporte?.estudiantes ?? [])
-            .map((estudiante) => ({
-                ...estudiante,
-                metricas:
-                    temarioActivo === 'todos'
-                        ? estudiante
-                        : (estudiante.porTemario.find(
-                              (temario) =>
-                                  temario.temario_id === Number(temarioActivo)
-                          ) ?? METRICAS_VACIAS),
-            }))
-            .filter((estudiante) => {
-                const texto =
-                    `${estudiante.username} ${estudiante.codigo}`.toLowerCase();
-                if (
-                    vistaActiva === 'estudiantes' &&
-                    busqueda.trim() &&
-                    !texto.includes(busqueda.trim().toLowerCase())
-                ) {
-                    return false;
-                }
-                if (
-                    estadoActivo === 'resueltos' &&
-                    estudiante.metricas.completados === 0
-                ) {
-                    return false;
-                }
-                if (
-                    estadoActivo === 'no_resueltos' &&
-                    estudiante.metricas.completados ===
-                        estudiante.metricas.ejerciciosTotales
-                ) {
-                    return false;
-                }
-                if (
-                    estadoActivo === 'en_progreso' &&
-                    estudiante.metricas.enProgreso === 0
-                ) {
-                    return false;
-                }
-                if (
-                    estadoActivo === 'sin_iniciar' &&
-                    estudiante.metricas.sinIniciar === 0
-                ) {
-                    return false;
-                }
-                if (
-                    estadoActivo === 'por_calificar' &&
-                    estudiante.metricas.pendientesCalificar === 0
-                ) {
-                    return false;
-                }
-                if (
-                    estadoActivo === 'calificados' &&
-                    estudiante.metricas.calificados === 0
-                ) {
-                    return false;
-                }
-                if (estadoActivo === 'vencidos') {
-                    const tieneVencido = ejerciciosVisibles.some(
-                        (ejercicio) => {
-                            if (!ejercicio.fecha_limite) return false;
-                            const limite = new Date(
-                                `${ejercicio.fecha_limite}T23:59:59`
-                            );
-                            if (limite >= hoy) return false;
-                            const entrega = (reporte?.entregas ?? []).find(
-                                (item) =>
-                                    item.usuario_id === estudiante.id &&
-                                    item.ejercicio_id === ejercicio.id
-                            );
-                            return !entrega?.completado;
-                        }
-                    );
-                    if (!tieneVencido) return false;
-                }
+            const texto =
+                vistaActiva === 'estudiantes'
+                    ? `${fila.estudiante.username} ${fila.estudiante.codigo}`
+                    : fila.ejercicio.titulo;
+            return texto.toLowerCase().includes(termino);
+        });
+    }, [filasBase, estadoActivo, busqueda, vistaActiva]);
 
-                if (!fechaDesde && !fechaHasta) return true;
-                if (criterioFecha === 'inscripcion') {
-                    return fechaEnRango(
+    const idsEntidadesVisibles = useMemo(() => {
+        const ids = new Set(
+            filasCoincidentes.map((fila) =>
+                vistaActiva === 'estudiantes'
+                    ? fila.estudiante.id
+                    : fila.ejercicio.id,
+            ),
+        );
+        if (!reporte || estadoActivo !== 'todos') return ids;
+
+        const hayRango = Boolean(fechaDesde || fechaHasta);
+        const requiereEntregaEnRango =
+            hayRango &&
+            (criterioFecha === 'entrega' || criterioFecha === 'actividad');
+        if (requiereEntregaEnRango) return ids;
+
+        const termino = busqueda.trim().toLowerCase();
+        if (vistaActiva === 'estudiantes') {
+            reporte.estudiantes.forEach((estudiante) => {
+                if (
+                    termino &&
+                    !`${estudiante.username} ${estudiante.codigo}`
+                        .toLowerCase()
+                        .includes(termino)
+                ) {
+                    return;
+                }
+                if (
+                    hayRango &&
+                    criterioFecha === 'inscripcion' &&
+                    !fechaEnRangoReporte(
                         estudiante.fecha_union,
                         fechaDesde,
-                        fechaHasta
-                    );
+                        fechaHasta,
+                    )
+                ) {
+                    return;
                 }
-                const entregasEstudiante = (reporte?.entregas ?? []).filter(
-                    (entrega) => entrega.usuario_id === estudiante.id
-                );
-                if (criterioFecha === 'entrega') {
-                    return entregasEstudiante.some(
-                        (entrega) =>
-                            entrega.completado &&
-                            fechaEnRango(
-                                entrega.fecha_completado,
+                if (
+                    hayRango &&
+                    (criterioFecha === 'creacion' ||
+                        criterioFecha === 'limite') &&
+                    !reporte.ejercicios.some(
+                        (ejercicio) =>
+                            (temarioActivo === 'todos' ||
+                                ejercicio.temario_id ===
+                                    Number(temarioActivo)) &&
+                            (tipoActivo === 'todos' ||
+                                ejercicio.tipo === tipoActivo) &&
+                            cumpleFiltroFechaEjercicioReporte(
+                                ejercicio,
+                                criterioFecha,
                                 fechaDesde,
-                                fechaHasta
-                            )
-                    );
+                                fechaHasta,
+                            ),
+                    )
+                ) {
+                    return;
                 }
-                if (criterioFecha === 'actividad') {
-                    return entregasEstudiante.some((entrega) =>
-                        fechaEnRango(
-                            entrega.ultima_actividad,
-                            fechaDesde,
-                            fechaHasta
-                        )
-                    );
-                }
-                if (criterioFecha === 'creacion') {
-                    return ejerciciosVisibles.some((ejercicio) =>
-                        fechaEnRango(
-                            ejercicio.createdAt,
-                            fechaDesde,
-                            fechaHasta
-                        )
-                    );
-                }
-                return ejerciciosVisibles.some(
-                    (ejercicio) =>
-                        ejercicio.fecha_limite &&
-                        fechaEnRango(
-                            `${ejercicio.fecha_limite}T23:59:59`,
-                            fechaDesde,
-                            fechaHasta
-                        )
-                );
+                ids.add(estudiante.id);
             });
+        } else {
+            reporte.ejercicios.forEach((ejercicio) => {
+                if (
+                    (temarioActivo !== 'todos' &&
+                        ejercicio.temario_id !== Number(temarioActivo)) ||
+                    (tipoActivo !== 'todos' &&
+                        ejercicio.tipo !== tipoActivo) ||
+                    (termino &&
+                        !ejercicio.titulo.toLowerCase().includes(termino)) ||
+                    !cumpleFiltroFechaEjercicioReporte(
+                        ejercicio,
+                        criterioFecha,
+                        fechaDesde,
+                        fechaHasta,
+                    )
+                ) {
+                    return;
+                }
+                if (
+                    hayRango &&
+                    criterioFecha === 'inscripcion' &&
+                    !reporte.estudiantes.some(
+                        (estudiante) =>
+                            (ejercicio.asignacion !== 'seleccionados' ||
+                                ejercicio.estudiantes_asignados_ids.includes(
+                                    estudiante.id,
+                                )) &&
+                            fechaEnRangoReporte(
+                                estudiante.fecha_union,
+                                fechaDesde,
+                                fechaHasta,
+                            ),
+                    )
+                ) {
+                    return;
+                }
+                ids.add(ejercicio.id);
+            });
+        }
+
+        return ids;
     }, [
+        filasCoincidentes,
+        vistaActiva,
         reporte,
-        temarioActivo,
-        busqueda,
         estadoActivo,
-        criterioFecha,
         fechaDesde,
         fechaHasta,
-        ejerciciosVisibles,
-        vistaActiva,
-    ]);
-
-    const resumenVisible = useMemo(() => {
-        const completados = estudiantesVisibles.reduce(
-            (total, estudiante) => total + estudiante.metricas.completados,
-            0
-        );
-        const enProgreso = estudiantesVisibles.reduce(
-            (total, estudiante) => total + estudiante.metricas.enProgreso,
-            0
-        );
-        const pendientesCalificar = estudiantesVisibles.reduce(
-            (total, estudiante) =>
-                total + estudiante.metricas.pendientesCalificar,
-            0
-        );
-        const tareasPosibles = estudiantesVisibles.reduce(
-            (total, estudiante) =>
-                total +
-                ejerciciosVisibles.filter(
-                    (ejercicio) =>
-                        ejercicio.asignacion !== 'seleccionados' ||
-                        ejercicio.estudiantes_asignados_ids.includes(
-                            estudiante.id
-                        )
-                ).length,
-            0
-        );
-
-        const sinIniciar = Math.max(
-            0,
-            tareasPosibles - completados - enProgreso
-        );
-
-        return {
-            completados,
-            pendientesCalificar,
-            avancePorcentaje: tareasPosibles
-                ? Math.round((completados / tareasPosibles) * 100)
-                : 0,
-            enProgreso,
-            sinIniciar,
-        };
-    }, [estudiantesVisibles, ejerciciosVisibles]);
-
-    const cumpleFiltroItem = useCallback((
-        ejercicio: ReporteGrupo['ejercicios'][0],
-        estudiante: ReporteGrupo['estudiantes'][0],
-        entrega: ReporteGrupo['entregas'][0] | undefined
-    ) => {
-        if (
-            ejercicio.asignacion === 'seleccionados' &&
-            !ejercicio.estudiantes_asignados_ids?.includes(estudiante.id)
-        ) {
-            return false;
-        }
-
-        if (
-            temarioActivo !== 'todos' &&
-            ejercicio.temario_id !== Number(temarioActivo)
-        ) {
-            return false;
-        }
-
-        if (tipoActivo !== 'todos' && ejercicio.tipo !== tipoActivo) {
-            return false;
-        }
-
-        const hoy = new Date();
-        const completado = Boolean(entrega?.completado);
-        const enProgreso = Boolean(
-            entrega && !entrega.completado && entrega.estado_tablero
-        );
-        const sinIniciar =
-            !entrega || (!entrega.completado && !entrega.estado_tablero);
-        const calificado = Boolean(
-            entrega?.calificado ||
-            (entrega?.puntos_profesor !== null &&
-                entrega?.puntos_profesor !== undefined)
-        );
-        const porCalificar = completado && !calificado;
-
-        let esVencido = false;
-        if (ejercicio.fecha_limite) {
-            const limite = new Date(`${ejercicio.fecha_limite}T23:59:59`);
-            esVencido = limite < hoy && !completado;
-        }
-
-        if (estadoActivo === 'resueltos' && !completado) return false;
-        if (estadoActivo === 'no_resueltos' && completado) return false;
-        if (estadoActivo === 'en_progreso' && !enProgreso) return false;
-        if (estadoActivo === 'sin_iniciar' && !sinIniciar) return false;
-        if (estadoActivo === 'por_calificar' && !porCalificar) return false;
-        if (estadoActivo === 'calificados' && !calificado) return false;
-        if (estadoActivo === 'vencidos' && !esVencido) return false;
-
-        if (fechaDesde || fechaHasta) {
-            if (criterioFecha === 'creacion') {
-                if (!fechaEnRango(ejercicio.createdAt, fechaDesde, fechaHasta))
-                    return false;
-            } else if (criterioFecha === 'limite') {
-                if (!ejercicio.fecha_limite) return false;
-                if (
-                    !fechaEnRango(
-                        `${ejercicio.fecha_limite}T23:59:59`,
-                        fechaDesde,
-                        fechaHasta
-                    )
-                )
-                    return false;
-            } else if (criterioFecha === 'entrega') {
-                if (!entrega?.fecha_completado) return false;
-                if (
-                    !fechaEnRango(
-                        entrega.fecha_completado,
-                        fechaDesde,
-                        fechaHasta
-                    )
-                )
-                    return false;
-            } else if (criterioFecha === 'actividad') {
-                if (!entrega?.ultima_actividad && !entrega?.updatedAt)
-                    return false;
-                const fAct = entrega.ultima_actividad || entrega.updatedAt;
-                if (!fechaEnRango(fAct, fechaDesde, fechaHasta)) return false;
-            } else if (criterioFecha === 'inscripcion') {
-                if (
-                    !fechaEnRango(
-                        estudiante.fecha_union,
-                        fechaDesde,
-                        fechaHasta
-                    )
-                )
-                    return false;
-            }
-        }
-
-        return true;
-    }, [
+        criterioFecha,
+        busqueda,
         temarioActivo,
         tipoActivo,
-        estadoActivo,
-        fechaDesde,
-        fechaHasta,
-        criterioFecha,
     ]);
 
-    const obtenerEjerciciosFiltradosEstudiante = useCallback((estudianteId: number) => {
+    const filasMetricas = useMemo(
+        () =>
+            filasBase.filter((fila) =>
+                idsEntidadesVisibles.has(
+                    vistaActiva === 'estudiantes'
+                        ? fila.estudiante.id
+                        : fila.ejercicio.id,
+                ),
+            ),
+        [filasBase, idsEntidadesVisibles, vistaActiva],
+    );
+
+    const filasAgrupadas = useMemo(() => {
+        const porEstudiante = new Map<number, FilaReporteGrupo[]>();
+        const porEjercicio = new Map<number, FilaReporteGrupo[]>();
+
+        filasMetricas.forEach((fila) => {
+            const filasEstudiante =
+                porEstudiante.get(fila.estudiante.id) ?? [];
+            filasEstudiante.push(fila);
+            porEstudiante.set(fila.estudiante.id, filasEstudiante);
+
+            const filasEjercicio =
+                porEjercicio.get(fila.ejercicio.id) ?? [];
+            filasEjercicio.push(fila);
+            porEjercicio.set(fila.ejercicio.id, filasEjercicio);
+        });
+
+        return { porEstudiante, porEjercicio };
+    }, [filasMetricas]);
+
+    const estudiantesVisibles = useMemo<EstudianteVisible[]>(() => {
         if (!reporte) return [];
-        const estudiante = reporte.estudiantes.find(
-            (e) => e.id === estudianteId
-        );
-        if (!estudiante) return [];
+        return reporte.estudiantes.flatMap((estudiante) => {
+            const filas =
+                filasAgrupadas.porEstudiante.get(estudiante.id) ?? [];
+            if (
+                (vistaActiva !== 'estudiantes' || !idsEntidadesVisibles.has(estudiante.id)) &&
+                filas.length === 0
+            ) {
+                return [];
+            }
+            return [
+                {
+                    ...estudiante,
+                    metricas: calcularMetricasFiltradasReporte(filas),
+                },
+            ];
+        });
+    }, [reporte, filasAgrupadas, vistaActiva, idsEntidadesVisibles]);
 
-        return reporte.ejercicios
-            .map((ejercicio) => {
-                const entrega = (reporte.entregas ?? []).find(
-                    (item) =>
-                        item.usuario_id === estudianteId &&
-                        item.ejercicio_id === ejercicio.id
-                );
-                return { ejercicio, entrega };
-            })
-            .filter(({ ejercicio, entrega }) =>
-                cumpleFiltroItem(ejercicio, estudiante, entrega)
-            )
-            .map(({ ejercicio, entrega }) => {
-                let estadoItem:
-                    | 'calificado'
-                    | 'por_calificar'
-                    | 'en_progreso'
-                    | 'sin_iniciar'
-                    | 'vencido' = 'sin_iniciar';
-                const esCalificado = Boolean(
-                    entrega?.calificado ||
-                    (entrega?.puntos_profesor !== null &&
-                        entrega?.puntos_profesor !== undefined)
-                );
-                if (entrega?.completado) {
-                    estadoItem = esCalificado ? 'calificado' : 'por_calificar';
-                } else if (
-                    entrega &&
-                    (entrega.estado_tablero || esCalificado)
-                ) {
-                    estadoItem = esCalificado ? 'calificado' : 'en_progreso';
-                } else if (ejercicio.fecha_limite) {
-                    const limite = new Date(
-                        `${ejercicio.fecha_limite}T23:59:59`
-                    );
-                    if (limite < new Date()) {
-                        estadoItem = 'vencido';
-                    }
-                }
-                return { ejercicio, entrega, estado: estadoItem };
-            });
-    }, [reporte, cumpleFiltroItem]);
-
-    const obtenerEstudiantesFiltradosEjercicio = useCallback((ejercicioId: number) => {
+    const ejerciciosVisibles = useMemo<EjercicioVisible[]>(() => {
         if (!reporte) return [];
-        const ejercicio = reporte.ejercicios.find((e) => e.id === ejercicioId);
-        if (!ejercicio) return [];
+        return reporte.ejercicios.flatMap((ejercicio) => {
+            const filas =
+                filasAgrupadas.porEjercicio.get(ejercicio.id) ?? [];
+            if (
+                (vistaActiva !== 'ejercicios' ||
+                    !idsEntidadesVisibles.has(ejercicio.id)) &&
+                filas.length === 0
+            ) {
+                return [];
+            }
+            const metricas = calcularMetricasFiltradasReporte(filas);
+            return [
+                {
+                    ...ejercicio,
+                    iniciados: metricas.completados + metricas.enProgreso,
+                    completados: metricas.completados,
+                    enProgreso: metricas.enProgreso,
+                    sinIniciar: metricas.sinIniciar,
+                    calificados: metricas.calificados,
+                    pendientesCalificar: metricas.pendientesCalificar,
+                    estudiantesAsignados: metricas.ejerciciosTotales,
+                    vencidos: metricas.vencidos,
+                },
+            ];
+        });
+    }, [reporte, filasAgrupadas, vistaActiva, idsEntidadesVisibles]);
 
-        return reporte.estudiantes
-            .map((estudiante) => {
-                const entrega = (reporte.entregas ?? []).find(
-                    (item) =>
-                        item.usuario_id === estudiante.id &&
-                        item.ejercicio_id === ejercicioId
-                );
-                return { estudiante, entrega };
-            })
-            .filter(({ estudiante, entrega }) =>
-                cumpleFiltroItem(ejercicio, estudiante, entrega)
-            )
-            .map(({ estudiante, entrega }) => {
-                let estadoItem:
-                    | 'calificado'
-                    | 'por_calificar'
-                    | 'en_progreso'
-                    | 'sin_iniciar'
-                    | 'vencido' = 'sin_iniciar';
-                const esCalificado = Boolean(
-                    entrega?.calificado ||
-                    (entrega?.puntos_profesor !== null &&
-                        entrega?.puntos_profesor !== undefined)
-                );
-                if (entrega?.completado) {
-                    estadoItem = esCalificado ? 'calificado' : 'por_calificar';
-                } else if (
-                    entrega &&
-                    (entrega.estado_tablero || esCalificado)
-                ) {
-                    estadoItem = esCalificado ? 'calificado' : 'en_progreso';
-                } else if (ejercicio.fecha_limite) {
-                    const limite = new Date(
-                        `${ejercicio.fecha_limite}T23:59:59`
-                    );
-                    if (limite < new Date()) {
-                        estadoItem = 'vencido';
-                    }
-                }
-                return { estudiante, entrega, estado: estadoItem };
-            });
-    }, [reporte, cumpleFiltroItem]);
+    const resumenVisible = useMemo(
+        () => calcularMetricasFiltradasReporte(filasMetricas),
+        [filasMetricas],
+    );
+
+    const obtenerEjerciciosFiltradosEstudiante = useCallback(
+        (estudianteId: number) =>
+            filasCoincidentes
+                .filter((fila) => fila.estudiante.id === estudianteId)
+                .map(({ ejercicio, entrega, estado }) => ({
+                    ejercicio,
+                    entrega,
+                    estado,
+                })),
+        [filasCoincidentes],
+    );
+
+    const obtenerEstudiantesFiltradosEjercicio = useCallback(
+        (ejercicioId: number) =>
+            filasCoincidentes
+                .filter((fila) => fila.ejercicio.id === ejercicioId)
+                .map(({ estudiante, entrega, estado }) => ({
+                    estudiante,
+                    entrega,
+                    estado,
+                })),
+        [filasCoincidentes],
+    );
 
     const filasGraficaEstudiantes = useMemo(
         () =>
@@ -808,7 +574,7 @@ const ReporteGrupoPage = () => {
             case 'calificados':
                 return 'Ejercicios calificados';
             case 'vencidos':
-                return 'Ejercicios vencidos sin entregar';
+                return 'Ejercicios vencidos sin completar';
             default:
                 return 'Ejercicios filtrados';
         }
@@ -1120,7 +886,7 @@ const ReporteGrupoPage = () => {
                             </div>
                         </section>
 
-                        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
                             <TarjetaReporte
                                 titulo="Estudiantes"
                                 valor={formatearNumero(
@@ -1146,6 +912,11 @@ const ReporteGrupoPage = () => {
                                     resumenVisible.pendientesCalificar
                                 )}
                                 detalle="Entregadas y pendientes de revisión"
+                            />
+                            <TarjetaReporte
+                                titulo="Vencidos"
+                                valor={formatearNumero(resumenVisible.vencidos)}
+                                detalle="Sin completar y con fecha límite pasada"
                             />
                         </section>
 
@@ -1173,7 +944,8 @@ const ReporteGrupoPage = () => {
                                     <p>
                                         {resumenVisible.enProgreso} en progreso
                                         · {resumenVisible.sinIniciar} sin
-                                        iniciar
+                                        iniciar · {resumenVisible.vencidos}{' '}
+                                        vencidos
                                     </p>
                                 </header>
                                 <div className="ocultar-en-impresion flex flex-wrap items-center justify-between gap-3">
@@ -1196,7 +968,8 @@ const ReporteGrupoPage = () => {
                                     <span className="text-xs text-gray-400">
                                         {resumenVisible.enProgreso} en progreso
                                         · {resumenVisible.sinIniciar} sin
-                                        iniciar
+                                        iniciar · {resumenVisible.vencidos}{' '}
+                                        vencidos
                                     </span>
                                     <button
                                         type="button"
@@ -1295,6 +1068,7 @@ const ReporteGrupoPage = () => {
                                                                                             temario:
                                                                                                 temarioActivo,
                                                                                             tipo: tipoActivo,
+                                                                                            vista: 'estudiantes',
                                                                                             estado: estadoActivo,
                                                                                             q: busqueda,
                                                                                             fecha: criterioFecha,
@@ -1381,6 +1155,12 @@ const ReporteGrupoPage = () => {
                                                                             }{' '}
                                                                             sin
                                                                             iniciar
+                                                                            {' '}
+                                                                            ·{' '}
+                                                                            {
+                                                                                metricas.vencidos
+                                                                            }{' '}
+                                                                            vencidos
                                                                         </td>
                                                                         <td className="px-3 py-3 text-xs text-gray-300">
                                                                             {
@@ -1500,6 +1280,9 @@ const ReporteGrupoPage = () => {
                                                                                                                             'por_calificar'
                                                                                                                           ? 'bg-sky-400'
                                                                                                                           : estado ===
+                                                                                                                                  'vencido'
+                                                                                                                                ? 'bg-red-400'
+                                                                                                                                : estado ===
                                                                                                                               'en_progreso'
                                                                                                                             ? 'bg-amber-400'
                                                                                                                             : 'bg-gray-500'
@@ -1510,6 +1293,9 @@ const ReporteGrupoPage = () => {
                                                                                                                 'por_calificar'
                                                                                                                     ? 'Por calificar'
                                                                                                                     : estado ===
+                                                                                                                        'vencido'
+                                                                                                                      ? 'Vencido'
+                                                                                                                      : estado ===
                                                                                                                         'sin_iniciar'
                                                                                                                       ? 'Sin iniciar'
                                                                                                                       : estado ===
@@ -1640,6 +1426,12 @@ const ReporteGrupoPage = () => {
                                                                         metricas.sinIniciar
                                                                     }{' '}
                                                                     sin iniciar
+                                                                    {' '}
+                                                                    ·{' '}
+                                                                    {
+                                                                        metricas.vencidos
+                                                                    }{' '}
+                                                                    vencidos
                                                                 </td>
                                                                 <td>
                                                                     {
@@ -1894,7 +1686,7 @@ const ReporteGrupoPage = () => {
                                 ) : (
                                     <>
                                         <div className="reporte-tabla-pantalla mt-5 overflow-x-auto">
-                                            <table className="w-full min-w-[900px] border-separate border-spacing-y-2 text-left text-sm">
+                                            <table className="w-full min-w-[1020px] border-separate border-spacing-y-2 text-left text-sm">
                                                 <thead>
                                                     <tr className="text-xs uppercase tracking-wider text-gray-400">
                                                         <th className="px-3 py-2">
@@ -1911,6 +1703,9 @@ const ReporteGrupoPage = () => {
                                                         </th>
                                                         <th className="px-3 py-2">
                                                             Sin iniciar
+                                                        </th>
+                                                        <th className="px-3 py-2">
+                                                            Vencidos
                                                         </th>
                                                         <th className="px-3 py-2">
                                                             Por calificar
@@ -2010,6 +1805,11 @@ const ReporteGrupoPage = () => {
                                                                                 ejercicio.sinIniciar
                                                                             }
                                                                         </td>
+                                                                        <td className="px-3 py-3 text-red-300">
+                                                                            {
+                                                                                ejercicio.vencidos
+                                                                            }
+                                                                        </td>
                                                                         <td className="px-3 py-3 text-sky-300">
                                                                             {
                                                                                 ejercicio.pendientesCalificar
@@ -2022,6 +1822,7 @@ const ReporteGrupoPage = () => {
                                                                                         temario:
                                                                                             temarioActivo,
                                                                                         tipo: tipoActivo,
+                                                                                        vista: 'ejercicios',
                                                                                         estado: estadoActivo,
                                                                                         q: busqueda,
                                                                                         fecha: criterioFecha,
@@ -2039,9 +1840,7 @@ const ReporteGrupoPage = () => {
                                                                     {estaExpandido && (
                                                                         <tr className="bg-[#121212]">
                                                                             <td
-                                                                                colSpan={
-                                                                                    7
-                                                                                }
+                                                                                colSpan={8}
                                                                                 className="rounded-xl border border-white/10 p-4"
                                                                             >
                                                                                 <div className="mb-3 flex items-center justify-between border-b border-white/10 pb-2">
@@ -2128,6 +1927,9 @@ const ReporteGrupoPage = () => {
                                                                                                                             'por_calificar'
                                                                                                                           ? 'bg-sky-400'
                                                                                                                           : estado ===
+                                                                                                                                  'vencido'
+                                                                                                                                ? 'bg-red-400'
+                                                                                                                                : estado ===
                                                                                                                               'en_progreso'
                                                                                                                             ? 'bg-amber-400'
                                                                                                                             : 'bg-gray-500'
@@ -2138,6 +1940,9 @@ const ReporteGrupoPage = () => {
                                                                                                                 'por_calificar'
                                                                                                                     ? 'Por calificar'
                                                                                                                     : estado ===
+                                                                                                                        'vencido'
+                                                                                                                      ? 'Vencido'
+                                                                                                                      : estado ===
                                                                                                                         'sin_iniciar'
                                                                                                                       ? 'Sin iniciar'
                                                                                                                       : estado ===

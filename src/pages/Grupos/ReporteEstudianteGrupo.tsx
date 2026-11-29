@@ -24,18 +24,18 @@ import useCerrarSesion from '../../hooks/useCerrarSesion';
 import type { ReporteGrupo } from '../../types/dominio';
 import { formatearFecha, formatearFechaHora } from '../../utils/fechas';
 import { imprimirSeccionReporte } from '../../utils/imprimirReporte';
+import {
+    clasificarEntregaReporte,
+    cumpleFiltroEstadoReporte,
+    cumpleFiltroFechaReporte,
+    type CriterioFechaReporte,
+    type EstadoEntregaReporte,
+    type FiltroEstadoReporte,
+} from '../../utils/reporteGrupo';
 
-type EstadoDetalle =
-    | 'todos'
-    | 'resueltos'
-    | 'no_resueltos'
-    | 'en_progreso'
-    | 'sin_iniciar'
-    | 'por_calificar'
-    | 'calificados'
-    | 'vencidos';
-
-type CriterioFecha = 'creacion' | 'limite' | 'entrega' | 'actividad';
+type EstadoDetalle = FiltroEstadoReporte;
+type CriterioFecha = CriterioFechaReporte;
+type TipoEjercicio = 'todos' | 'diagrama' | 'pseudocodigo';
 
 const estadosValidos: EstadoDetalle[] = [
     'todos',
@@ -53,6 +53,7 @@ const criteriosFechaValidos: CriterioFecha[] = [
     'limite',
     'entrega',
     'actividad',
+    'inscripcion',
 ];
 
 const etiquetasEstado: Record<EstadoDetalle, string> = {
@@ -71,25 +72,7 @@ const etiquetasCriterioFecha: Record<CriterioFecha, string> = {
     limite: 'Fecha límite',
     entrega: 'Fecha de entrega',
     actividad: 'Última actividad',
-};
-
-const dentroDelRango = (
-    valor: string | null,
-    desde: string,
-    hasta: string,
-): boolean => {
-    if (!valor) return false;
-    if (!desde && !hasta) return true;
-
-    const fecha = new Date(valor);
-    if (Number.isNaN(fecha.getTime())) return false;
-
-    const limiteDesde = desde ? new Date(`${desde}T00:00:00`) : null;
-    const limiteHasta = hasta ? new Date(`${hasta}T23:59:59.999`) : null;
-    return (
-        (!limiteDesde || fecha >= limiteDesde) &&
-        (!limiteHasta || fecha <= limiteHasta)
-    );
+    inscripcion: 'Inscripción',
 };
 
 const ReporteEstudianteGrupo = () => {
@@ -114,6 +97,12 @@ const ReporteEstudianteGrupo = () => {
             searchParams.get('temario') ??
             'todos',
     );
+    const [tipoActivo, setTipoActivo] = useState<TipoEjercicio>(() => {
+        const tipo =
+            searchParams.get('detalleEstudianteTipo') ??
+            searchParams.get('tipo');
+        return tipo === 'diagrama' || tipo === 'pseudocodigo' ? tipo : 'todos';
+    });
     const [estadoActivo, setEstadoActivo] = useState<EstadoDetalle>(() => {
         const estado =
             searchParams.get('detalleEstudianteEstado') ??
@@ -351,9 +340,6 @@ const ReporteEstudianteGrupo = () => {
     const ejerciciosConEstado = useMemo(() => {
         if (!reporte || !estudiante) return [];
 
-        const hoy = new Date();
-        hoy.setHours(23, 59, 59, 999);
-
         return reporte.ejercicios
             .filter((ejercicio) => {
                 const estaAsignado =
@@ -364,7 +350,9 @@ const ReporteEstudianteGrupo = () => {
                 const coincideTemario =
                     temarioActivo === 'todos' ||
                     ejercicio.temario_id === Number(temarioActivo);
-                return estaAsignado && coincideTemario;
+                const coincideTipo =
+                    tipoActivo === 'todos' || ejercicio.tipo === tipoActivo;
+                return estaAsignado && coincideTemario && coincideTipo;
             })
             .map((ejercicio) => {
                 const entrega = (reporte.entregas ?? []).find(
@@ -376,12 +364,11 @@ const ReporteEstudianteGrupo = () => {
                     entrega?.estado_tablero?.trim() ||
                         entrega?.ultima_actividad,
                 );
-                const resuelto = Boolean(entrega?.completado);
-                const vencido =
-                    !resuelto &&
-                    Boolean(ejercicio.fecha_limite) &&
-                    new Date(`${ejercicio.fecha_limite}T23:59:59`) < hoy;
-                const estado = resuelto
+                const estadoReporte = clasificarEntregaReporte(
+                    ejercicio,
+                    entrega,
+                );
+                const estado = entrega?.completado
                     ? 'resueltos'
                     : actividadRegistrada
                       ? 'en_progreso'
@@ -391,70 +378,36 @@ const ReporteEstudianteGrupo = () => {
                     ejercicio,
                     entrega,
                     estado,
-                    vencido,
+                    estadoReporte,
+                    vencido: estadoReporte === 'vencido',
                 };
             })
-            .filter(({ ejercicio, entrega, estado, vencido }) => {
-                if (estadoActivo === 'resueltos' && !entrega?.completado) {
-                    return false;
-                }
-                if (estadoActivo === 'no_resueltos' && entrega?.completado) {
-                    return false;
-                }
-                if (estadoActivo === 'en_progreso' && estado !== 'en_progreso') {
-                    return false;
-                }
-                if (estadoActivo === 'sin_iniciar' && estado !== 'sin_iniciar') {
-                    return false;
-                }
-                if (
-                    estadoActivo === 'por_calificar' &&
-                    (!entrega?.completado || entrega.calificado)
-                ) {
-                    return false;
-                }
-                if (
-                    estadoActivo === 'calificados' &&
-                    !entrega?.calificado
-                ) {
-                    return false;
-                }
-                if (estadoActivo === 'vencidos' && !vencido) return false;
-
-                if (!fechaDesde && !fechaHasta) return true;
-                if (criterioFecha === 'creacion') {
-                    return dentroDelRango(
-                        ejercicio.createdAt,
+            .filter((fila) => {
+                return (
+                    cumpleFiltroEstadoReporte(
+                        {
+                            entrega: fila.entrega,
+                            estado: fila.estadoReporte,
+                        },
+                        estadoActivo,
+                    ) &&
+                    cumpleFiltroFechaReporte(
+                        {
+                            ejercicio: fila.ejercicio,
+                            estudiante,
+                            entrega: fila.entrega,
+                        },
+                        criterioFecha,
                         fechaDesde,
                         fechaHasta,
-                    );
-                }
-                if (criterioFecha === 'limite') {
-                    return dentroDelRango(
-                        ejercicio.fecha_limite
-                            ? `${ejercicio.fecha_limite}T12:00:00`
-                            : null,
-                        fechaDesde,
-                        fechaHasta,
-                    );
-                }
-                if (criterioFecha === 'entrega') {
-                    return dentroDelRango(
-                        entrega?.fecha_completado ?? null,
-                        fechaDesde,
-                        fechaHasta,
-                    );
-                }
-                return dentroDelRango(
-                    entrega?.ultima_actividad ?? null,
-                    fechaDesde,
-                    fechaHasta,
+                    )
                 );
             });
     }, [
         reporte,
         estudiante,
         temarioActivo,
+        tipoActivo,
         estadoActivo,
         criterioFecha,
         fechaDesde,
@@ -465,13 +418,7 @@ const ReporteEstudianteGrupo = () => {
         if (!estudiante) return [];
 
         const estados = ejerciciosConEstado.map(
-            ({ entrega, estado, vencido }): EstadoGraficaReporte => {
-                if (entrega?.completado) {
-                    return entrega.calificado ? 'calificado' : 'por_calificar';
-                }
-                if (vencido) return 'vencido';
-                return estado === 'en_progreso' ? 'en_progreso' : 'sin_iniciar';
-            },
+            ({ estadoReporte }): EstadoGraficaReporte => estadoReporte,
         );
 
         return [
@@ -496,6 +443,7 @@ const ReporteEstudianteGrupo = () => {
     const parametrosRetorno = new URLSearchParams(searchParams);
     [
         'detalleEstudianteTemario',
+        'detalleEstudianteTipo',
         'detalleEstudianteEstado',
         'detalleEstudianteFecha',
         'detalleEstudianteDesde',
@@ -513,6 +461,13 @@ const ReporteEstudianteGrupo = () => {
               )?.nombre ?? 'Temario seleccionado');
     const filtrosImpresion = [
         `Temario: ${temarioImpresion}`,
+        `Tipo: ${
+            tipoActivo === 'todos'
+                ? 'Todos'
+                : tipoActivo === 'diagrama'
+                  ? 'Diagrama'
+                  : 'Pseudocódigo'
+        }`,
         `Estado: ${etiquetasEstado[estadoActivo]}`,
         `Fecha: ${etiquetasCriterioFecha[criterioFecha]}`,
         `Desde: ${fechaDesde || '—'}`,
@@ -567,7 +522,7 @@ const ReporteEstudianteGrupo = () => {
                 ) : (
                     <>
                         <section className="rounded-2xl border border-white/10 bg-white/5 p-4">
-                            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
                                 <label className="text-sm text-gray-300">
                                     Temario
                                     <select
@@ -590,6 +545,29 @@ const ReporteEstudianteGrupo = () => {
                                                 {temario.nombre}
                                             </option>
                                         ))}
+                                    </select>
+                                </label>
+                                <label className="text-sm text-gray-300">
+                                    Tipo
+                                    <select
+                                        value={tipoActivo}
+                                        onChange={(event) => {
+                                            const valor =
+                                                event.target.value as TipoEjercicio;
+                                            setTipoActivo(valor);
+                                            actualizarFiltrosUrl({
+                                                detalleEstudianteTipo: valor,
+                                            });
+                                        }}
+                                        className="mt-1 w-full rounded-xl border border-white/10 bg-[#181818] px-3 py-2 text-white focus:border-[#FF7C02] focus:outline-none"
+                                    >
+                                        <option value="todos">Todos</option>
+                                        <option value="diagrama">
+                                            Diagrama
+                                        </option>
+                                        <option value="pseudocodigo">
+                                            Pseudocódigo
+                                        </option>
                                     </select>
                                 </label>
                                 <label className="text-sm text-gray-300">
@@ -652,6 +630,9 @@ const ReporteEstudianteGrupo = () => {
                                         <option value="actividad">
                                             Última actividad
                                         </option>
+                                        <option value="inscripcion">
+                                            Inscripción
+                                        </option>
                                     </select>
                                 </label>
                                 <div className="grid grid-cols-2 gap-2">
@@ -691,12 +672,14 @@ const ReporteEstudianteGrupo = () => {
                                 type="button"
                                 onClick={() => {
                                     setTemarioActivo('todos');
+                                    setTipoActivo('todos');
                                     setEstadoActivo('todos');
                                     setCriterioFecha('entrega');
                                     setFechaDesde('');
                                     setFechaHasta('');
                                     actualizarFiltrosUrl({
                                         detalleEstudianteTemario: 'todos',
+                                        detalleEstudianteTipo: 'todos',
                                         detalleEstudianteEstado: 'todos',
                                         detalleEstudianteFecha: 'entrega',
                                         detalleEstudianteDesde: '',
@@ -709,7 +692,7 @@ const ReporteEstudianteGrupo = () => {
                             </button>
                         </section>
 
-                        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+                        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
                             <TarjetaResumen
                                 titulo="Ejercicios"
                                 valor={ejerciciosConEstado.length}
@@ -726,7 +709,9 @@ const ReporteEstudianteGrupo = () => {
                                 titulo="En progreso"
                                 valor={
                                     ejerciciosConEstado.filter(
-                                        (item) => item.estado === 'en_progreso',
+                                        (item) =>
+                                            item.estadoReporte ===
+                                            'en_progreso',
                                     ).length
                                 }
                             />
@@ -734,7 +719,18 @@ const ReporteEstudianteGrupo = () => {
                                 titulo="Sin iniciar"
                                 valor={
                                     ejerciciosConEstado.filter(
-                                        (item) => item.estado === 'sin_iniciar',
+                                        (item) =>
+                                            item.estadoReporte ===
+                                            'sin_iniciar',
+                                    ).length
+                                }
+                            />
+                            <TarjetaResumen
+                                titulo="Vencidos"
+                                valor={
+                                    ejerciciosConEstado.filter(
+                                        (item) =>
+                                            item.estadoReporte === 'vencido',
                                     ).length
                                 }
                             />
@@ -743,8 +739,8 @@ const ReporteEstudianteGrupo = () => {
                                 valor={
                                     ejerciciosConEstado.filter(
                                         (item) =>
-                                            item.entrega?.completado &&
-                                            !item.entrega.calificado,
+                                            item.estadoReporte ===
+                                            'por_calificar',
                                     ).length
                                 }
                             />
@@ -839,6 +835,7 @@ const ReporteEstudianteGrupo = () => {
                                                     ejercicio,
                                                     entrega,
                                                     estado,
+                                                    estadoReporte,
                                                     vencido,
                                                 }) => (
                                                     <tr
@@ -892,6 +889,7 @@ const ReporteEstudianteGrupo = () => {
                                                         <td className="px-3 py-3 text-xs text-gray-400">
                                                             {formatearFechaHora(
                                                                 entrega?.ultima_actividad ??
+                                                                    entrega?.fecha_completado ??
                                                                     null,
                                                             )}
                                                         </td>
@@ -903,9 +901,11 @@ const ReporteEstudianteGrupo = () => {
                                                             )}
                                                         </td>
                                                         <td className="px-3 py-3 text-xs text-gray-300">
-                                                            {entrega?.calificado
-                                                                ? `${entrega.puntos_profesor ?? 0}/${ejercicio.puntos} pts`
-                                                                : entrega?.completado
+                                                            {estadoReporte ===
+                                                            'calificado'
+                                                                ? `${entrega?.puntos_profesor ?? 0}/${ejercicio.puntos} pts`
+                                                                : estadoReporte ===
+                                                                  'por_calificar'
                                                                   ? 'Pendiente de calificar'
                                                                   : '—'}
                                                             {entrega?.comentario_profesor && (
@@ -963,7 +963,8 @@ const ReporteEstudianteGrupo = () => {
                                                                     >
                                                                         {calificando
                                                                             ? 'Guardando…'
-                                                                            : entrega.calificado
+                                                                            : estadoReporte ===
+                                                                              'calificado'
                                                                               ? 'Editar'
                                                                               : 'Calificar'}
                                                                     </button>
