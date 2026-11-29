@@ -494,6 +494,8 @@ const ReporteGrupoPage = () => {
             0,
         );
 
+        const sinIniciar = Math.max(0, tareasPosibles - completados - enProgreso);
+
         return {
             completados,
             pendientesCalificar,
@@ -501,7 +503,7 @@ const ReporteGrupoPage = () => {
                 ? Math.round((completados / tareasPosibles) * 100)
                 : 0,
             enProgreso,
-            sinIniciar: tareasPosibles - completados - enProgreso,
+            sinIniciar,
         };
     }, [estudiantesVisibles, ejerciciosVisibles]);
 
@@ -532,7 +534,10 @@ const ReporteGrupoPage = () => {
         const completado = Boolean(entrega?.completado);
         const enProgreso = Boolean(entrega && !entrega.completado && entrega.estado_tablero);
         const sinIniciar = !entrega || (!entrega.completado && !entrega.estado_tablero);
-        const calificado = Boolean(entrega && entrega.calificacion !== null && entrega.calificacion !== undefined);
+        const calificado = Boolean(
+            entrega?.calificado ||
+            (entrega?.puntos_profesor !== null && entrega?.puntos_profesor !== undefined),
+        );
         const porCalificar = completado && !calificado;
 
         let esVencido = false;
@@ -585,12 +590,14 @@ const ReporteGrupoPage = () => {
             .filter(({ ejercicio, entrega }) => cumpleFiltroItem(ejercicio, estudiante, entrega))
             .map(({ ejercicio, entrega }) => {
                 let estadoItem: 'calificado' | 'por_calificar' | 'en_progreso' | 'sin_iniciar' | 'vencido' = 'sin_iniciar';
+                const esCalificado = Boolean(
+                    entrega?.calificado ||
+                    (entrega?.puntos_profesor !== null && entrega?.puntos_profesor !== undefined),
+                );
                 if (entrega?.completado) {
-                    estadoItem = entrega.calificacion !== null && entrega.calificacion !== undefined
-                        ? 'calificado'
-                        : 'por_calificar';
-                } else if (entrega && entrega.estado_tablero) {
-                    estadoItem = 'en_progreso';
+                    estadoItem = esCalificado ? 'calificado' : 'por_calificar';
+                } else if (entrega && (entrega.estado_tablero || esCalificado)) {
+                    estadoItem = esCalificado ? 'calificado' : 'en_progreso';
                 } else if (ejercicio.fecha_limite) {
                     const limite = new Date(`${ejercicio.fecha_limite}T23:59:59`);
                     if (limite < new Date()) {
@@ -616,12 +623,14 @@ const ReporteGrupoPage = () => {
             .filter(({ estudiante, entrega }) => cumpleFiltroItem(ejercicio, estudiante, entrega))
             .map(({ estudiante, entrega }) => {
                 let estadoItem: 'calificado' | 'por_calificar' | 'en_progreso' | 'sin_iniciar' | 'vencido' = 'sin_iniciar';
+                const esCalificado = Boolean(
+                    entrega?.calificado ||
+                    (entrega?.puntos_profesor !== null && entrega?.puntos_profesor !== undefined),
+                );
                 if (entrega?.completado) {
-                    estadoItem = entrega.calificacion !== null && entrega.calificacion !== undefined
-                        ? 'calificado'
-                        : 'por_calificar';
-                } else if (entrega && entrega.estado_tablero) {
-                    estadoItem = 'en_progreso';
+                    estadoItem = esCalificado ? 'calificado' : 'por_calificar';
+                } else if (entrega && (entrega.estado_tablero || esCalificado)) {
+                    estadoItem = esCalificado ? 'calificado' : 'en_progreso';
                 } else if (ejercicio.fecha_limite) {
                     const limite = new Date(`${ejercicio.fecha_limite}T23:59:59`);
                     if (limite < new Date()) {
@@ -1251,9 +1260,9 @@ const ReporteGrupoPage = () => {
                                                                                                                 : estado}
                                                                                                     </span>
                                                                                                 </div>
-                                                                                                {entrega && entrega.calificacion !== null && (
+                                                                                                {entrega && (entrega.puntos_profesor !== null || entrega.puntos !== undefined) && (
                                                                                                     <span className="font-bold text-[#FF9A3D]">
-                                                                                                        {entrega.calificacion} / {ejercicio.puntos} pts
+                                                                                                        {entrega.puntos_profesor ?? entrega.puntos} / {ejercicio.puntos} pts
                                                                                                     </span>
                                                                                                 )}
                                                                                             </div>
@@ -1566,9 +1575,9 @@ const ReporteGrupoPage = () => {
                                                                                                                 : estado}
                                                                                                     </span>
                                                                                                 </div>
-                                                                                                {entrega && entrega.calificacion !== null && (
+                                                                                                {entrega && (entrega.puntos_profesor !== null || entrega.puntos !== undefined) && (
                                                                                                     <span className="font-bold text-[#FF9A3D]">
-                                                                                                        {entrega.calificacion} / {ejercicio.puntos} pts
+                                                                                                        {entrega.puntos_profesor ?? entrega.puntos} / {ejercicio.puntos} pts
                                                                                                     </span>
                                                                                                 )}
                                                                                             </div>
