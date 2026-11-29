@@ -146,6 +146,14 @@
         font-size: 8pt !important;
     }
 
+    .reporte-grafica-contenedor {
+        overflow: visible !important;
+    }
+
+    .reporte-grafica-svg {
+        min-width: 0 !important;
+    }
+
     .estudiantes-reporte-impresion thead {
         display: table-header-group !important;
     }
