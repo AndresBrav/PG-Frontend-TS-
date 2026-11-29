@@ -154,6 +154,16 @@
         min-width: 0 !important;
     }
 
+    .reporte-pastel-reporte {
+        break-inside: avoid !important;
+        page-break-inside: avoid !important;
+    }
+
+    .reporte-pastel-svg {
+        max-width: 100% !important;
+        height: auto !important;
+    }
+
     .estudiantes-reporte-impresion thead {
         display: table-header-group !important;
     }

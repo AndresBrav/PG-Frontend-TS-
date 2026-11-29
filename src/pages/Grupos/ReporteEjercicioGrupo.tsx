@@ -18,6 +18,7 @@ import AppShell from '../../components/layout/AppShell';
 import PantallaCargando from '../../components/ui/PantallaCargando';
 import GraficaBarrasApiladasReporte, {
     crearConteosEstado,
+    GraficaPastelReporte,
     type EstadoGraficaReporte,
     type FilaGraficaReporte,
 } from '../../components/reportes/GraficaBarrasApiladasReporte';
@@ -854,6 +855,10 @@ const ReporteEjercicioGrupo = () => {
                             )}
                             <GraficaBarrasApiladasReporte
                                 titulo="Estudiantes por estado en este ejercicio"
+                                filas={filasGrafica}
+                            />
+                            <GraficaPastelReporte
+                                titulo="Distribución de estudiantes por estado"
                                 filas={filasGrafica}
                             />
                         </section>

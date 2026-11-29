@@ -213,4 +213,146 @@ const GraficaBarrasApiladasReporte = ({
     );
 };
 
+const crearRutaSectorPastel = (
+    anguloInicial: number,
+    anguloFinal: number,
+) => {
+    const centro = 110;
+    const radio = 90;
+    const aRadianes = (angulo: number) => (angulo * Math.PI) / 180;
+    const xInicio = centro + radio * Math.cos(aRadianes(anguloInicial));
+    const yInicio = centro + radio * Math.sin(aRadianes(anguloInicial));
+    const xFinal = centro + radio * Math.cos(aRadianes(anguloFinal));
+    const yFinal = centro + radio * Math.sin(aRadianes(anguloFinal));
+    const arcoGrande = anguloFinal - anguloInicial > 180 ? 1 : 0;
+
+    return `M ${centro} ${centro} L ${xInicio} ${yInicio} A ${radio} ${radio} 0 ${arcoGrande} 1 ${xFinal} ${yFinal} Z`;
+};
+
+export const GraficaPastelReporte = ({
+    titulo,
+    filas,
+}: {
+    titulo: string;
+    filas: FilaGraficaReporte[];
+}) => {
+    const conteos = filas.reduce(
+        (acumulados, fila) => {
+            ESTADOS_GRAFICA_REPORTE.forEach(({ estado }) => {
+                acumulados[estado] += fila.conteos[estado];
+            });
+            return acumulados;
+        },
+        crearConteosEstado([]),
+    );
+    const total = Object.values(conteos).reduce(
+        (suma, cantidad) => suma + cantidad,
+        0,
+    );
+    let anguloActual = -90;
+
+    return (
+        <section className="reporte-pastel-reporte mt-8 rounded-xl border border-white/10 p-4 text-gray-200">
+            <h2 className="mb-4 text-lg font-bold text-white">{titulo}</h2>
+            {total === 0 ? (
+                <p className="text-sm text-gray-400">
+                    No hay datos para graficar con los filtros seleccionados.
+                </p>
+            ) : (
+                <div className="flex flex-wrap items-center gap-6">
+                    <svg
+                        className="reporte-pastel-svg"
+                        role="img"
+                        aria-label={`${titulo}. Distribución de ${total} registros por estado.`}
+                        viewBox="0 0 220 220"
+                        width="220"
+                        height="220"
+                    >
+                        <title>{titulo}</title>
+                        <desc>
+                            Gráfico circular con la distribución general de
+                            registros por estado.
+                        </desc>
+                        {ESTADOS_GRAFICA_REPORTE.map(
+                            ({ estado, etiqueta, color }) => {
+                                const cantidad = conteos[estado];
+                                if (cantidad === 0) return null;
+
+                                const anguloInicial = anguloActual;
+                                const anguloFinal =
+                                    anguloInicial + (cantidad / total) * 360;
+                                anguloActual = anguloFinal;
+
+                                return cantidad === total ? (
+                                    <circle
+                                        key={estado}
+                                        cx="110"
+                                        cy="110"
+                                        r="90"
+                                        fill={color}
+                                        stroke="white"
+                                        strokeWidth="1.5"
+                                    >
+                                        <title>
+                                            {etiqueta}: {cantidad} (100%)
+                                        </title>
+                                    </circle>
+                                ) : (
+                                    <path
+                                        key={estado}
+                                        d={crearRutaSectorPastel(
+                                            anguloInicial,
+                                            anguloFinal,
+                                        )}
+                                        fill={color}
+                                        stroke="white"
+                                        strokeWidth="1.5"
+                                    >
+                                        <title>
+                                            {etiqueta}: {cantidad} (
+                                            {((cantidad / total) * 100).toFixed(
+                                                1,
+                                            )}
+                                            %)
+                                        </title>
+                                    </path>
+                                );
+                            },
+                        )}
+                    </svg>
+                    <ul
+                        className="grid gap-2 text-sm"
+                        aria-label="Detalle de la distribución por estado"
+                    >
+                        {ESTADOS_GRAFICA_REPORTE.map(
+                            ({ estado, etiqueta, color }) => {
+                                const cantidad = conteos[estado];
+                                const porcentaje = (cantidad / total) * 100;
+                                return (
+                                    <li
+                                        key={estado}
+                                        className="inline-flex items-center gap-2"
+                                    >
+                                        <span
+                                            aria-hidden="true"
+                                            className="h-3 w-3 shrink-0 rounded-sm"
+                                            style={{
+                                                backgroundColor: color,
+                                            }}
+                                        />
+                                        <span>
+                                            {etiqueta}: {cantidad} (
+                                            {porcentaje.toFixed(1)}%)
+                                        </span>
+                                    </li>
+                                );
+                            },
+                        )}
+                    </ul>
+                </div>
+            )}
+        </section>
+    );
+};
+
 export default GraficaBarrasApiladasReporte;

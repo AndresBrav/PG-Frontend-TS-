@@ -15,6 +15,7 @@ import AppShell from '../../components/layout/AppShell';
 import PantallaCargando from '../../components/ui/PantallaCargando';
 import GraficaBarrasApiladasReporte, {
     crearConteosEstado,
+    GraficaPastelReporte,
     type FilaGraficaReporte,
 } from '../../components/reportes/GraficaBarrasApiladasReporte';
 import { esErrorDeSesion, obtenerMensajeError } from '../../api/http';
@@ -1823,6 +1824,10 @@ const ReporteGrupoPage = () => {
                                     titulo="Ejercicios por estado y estudiante"
                                     filas={filasGraficaEstudiantes}
                                 />
+                                <GraficaPastelReporte
+                                    titulo="Distribución general de ejercicios por estado"
+                                    filas={filasGraficaEstudiantes}
+                                />
                             </section>
                         )}
 
@@ -2397,6 +2402,10 @@ const ReporteGrupoPage = () => {
                                 )}
                                 <GraficaBarrasApiladasReporte
                                     titulo="Estudiantes por estado y ejercicio"
+                                    filas={filasGraficaEjercicios}
+                                />
+                                <GraficaPastelReporte
+                                    titulo="Distribución general de estudiantes por estado"
                                     filas={filasGraficaEjercicios}
                                 />
                             </section>
