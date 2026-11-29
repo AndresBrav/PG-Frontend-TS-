@@ -16,6 +16,11 @@ import { esErrorDeSesion, obtenerMensajeError } from '../../api/http';
 import { obtenerReporteGrupo } from '../../api/reportesApi';
 import AppShell from '../../components/layout/AppShell';
 import PantallaCargando from '../../components/ui/PantallaCargando';
+import GraficaBarrasApiladasReporte, {
+    crearConteosEstado,
+    type EstadoGraficaReporte,
+    type FilaGraficaReporte,
+} from '../../components/reportes/GraficaBarrasApiladasReporte';
 import { TokenContext } from '../../Context/TokenContext';
 import { UsuarioContext } from '../../Context/UsuarioContext';
 import useCerrarSesion from '../../hooks/useCerrarSesion';
@@ -256,6 +261,28 @@ const ReporteEjercicioGrupo = () => {
             }
         });
     }, [filas, filtroEstado, busqueda]);
+
+    const filasGrafica = useMemo<FilaGraficaReporte[]>(() => {
+        if (!ejercicio) return [];
+
+        const estados = filasVisibles.map(
+            ({ entrega, estado, vencido }): EstadoGraficaReporte => {
+                if (entrega?.completado) {
+                    return entrega.calificado ? 'calificado' : 'por_calificar';
+                }
+                if (vencido) return 'vencido';
+                return estado === 'en_progreso' ? 'en_progreso' : 'sin_iniciar';
+            },
+        );
+
+        return [
+            {
+                id: ejercicio.id,
+                etiqueta: ejercicio.titulo,
+                conteos: crearConteosEstado(estados),
+            },
+        ];
+    }, [ejercicio, filasVisibles]);
 
     const calificar = async (
         fila: FilaEstudiante,
@@ -825,6 +852,10 @@ const ReporteEjercicioGrupo = () => {
                                     </table>
                                 </div>
                             )}
+                            <GraficaBarrasApiladasReporte
+                                titulo="Estudiantes por estado en este ejercicio"
+                                filas={filasGrafica}
+                            />
                         </section>
                     </>
                 )}

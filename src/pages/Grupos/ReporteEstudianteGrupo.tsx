@@ -12,6 +12,11 @@ import { calificarEntregaGrupo } from '../../api/gruposApi';
 import { obtenerReporteGrupo } from '../../api/reportesApi';
 import AppShell from '../../components/layout/AppShell';
 import PantallaCargando from '../../components/ui/PantallaCargando';
+import GraficaBarrasApiladasReporte, {
+    crearConteosEstado,
+    type EstadoGraficaReporte,
+    type FilaGraficaReporte,
+} from '../../components/reportes/GraficaBarrasApiladasReporte';
 import { TokenContext } from '../../Context/TokenContext';
 import { UsuarioContext } from '../../Context/UsuarioContext';
 import useCerrarSesion from '../../hooks/useCerrarSesion';
@@ -454,6 +459,28 @@ const ReporteEstudianteGrupo = () => {
         fechaDesde,
         fechaHasta,
     ]);
+
+    const filasGrafica = useMemo<FilaGraficaReporte[]>(() => {
+        if (!estudiante) return [];
+
+        const estados = ejerciciosConEstado.map(
+            ({ entrega, estado, vencido }): EstadoGraficaReporte => {
+                if (entrega?.completado) {
+                    return entrega.calificado ? 'calificado' : 'por_calificar';
+                }
+                if (vencido) return 'vencido';
+                return estado === 'en_progreso' ? 'en_progreso' : 'sin_iniciar';
+            },
+        );
+
+        return [
+            {
+                id: estudiante.id,
+                etiqueta: estudiante.username,
+                conteos: crearConteosEstado(estados),
+            },
+        ];
+    }, [estudiante, ejerciciosConEstado]);
 
     if (!rolReporte) return null;
 
@@ -953,6 +980,10 @@ const ReporteEstudianteGrupo = () => {
                                     </table>
                                 </div>
                             )}
+                            <GraficaBarrasApiladasReporte
+                                titulo="Ejercicios del estudiante por estado"
+                                filas={filasGrafica}
+                            />
                         </section>
                     </>
                 )}
