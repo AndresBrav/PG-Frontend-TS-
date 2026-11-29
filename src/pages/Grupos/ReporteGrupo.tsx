@@ -1613,6 +1613,153 @@ const ReporteGrupoPage = () => {
                                                 </tbody>
                                             </table>
                                         </div>
+                                        <div className="reporte-tabla-impresion">
+                                            {estudiantesVisibles.map(
+                                                (estudiante) => {
+                                                    const ejerciciosEstudiante =
+                                                        obtenerEjerciciosFiltradosEstudiante(
+                                                            estudiante.id,
+                                                        );
+                                                    return (
+                                                        <section
+                                                            key={estudiante.id}
+                                                        >
+                                                            <h2
+                                                                style={{
+                                                                    margin: '14px 0 6px',
+                                                                    fontSize:
+                                                                        '12pt',
+                                                                }}
+                                                            >
+                                                                Ejercicios
+                                                                filtrados de{' '}
+                                                                {
+                                                                    estudiante.username
+                                                                }{' '}
+                                                                (
+                                                                {
+                                                                    ejerciciosEstudiante.length
+                                                                }
+                                                                )
+                                                            </h2>
+                                                            {ejerciciosEstudiante.length ===
+                                                            0 ? (
+                                                                <p>
+                                                                    No hay
+                                                                    ejercicios
+                                                                    que
+                                                                    coincidan
+                                                                    con los
+                                                                    filtros
+                                                                    seleccionados.
+                                                                </p>
+                                                            ) : (
+                                                                <table>
+                                                                    <thead>
+                                                                        <tr>
+                                                                            <th>
+                                                                                Ejercicio
+                                                                            </th>
+                                                                            <th>
+                                                                                Temario
+                                                                            </th>
+                                                                            <th>
+                                                                                Tipo
+                                                                            </th>
+                                                                            <th>
+                                                                                Estado
+                                                                            </th>
+                                                                            <th>
+                                                                                Puntaje
+                                                                            </th>
+                                                                            <th>
+                                                                                Entrega
+                                                                                /
+                                                                                actividad
+                                                                            </th>
+                                                                        </tr>
+                                                                    </thead>
+                                                                    <tbody>
+                                                                        {ejerciciosEstudiante.map(
+                                                                            ({
+                                                                                ejercicio,
+                                                                                entrega,
+                                                                                estado,
+                                                                            }) => {
+                                                                                const puntos =
+                                                                                    entrega?.puntos_profesor ??
+                                                                                    entrega?.puntos;
+                                                                                const actividad =
+                                                                                    entrega?.fecha_completado ??
+                                                                                    entrega?.ultima_actividad ??
+                                                                                    null;
+                                                                                const etiquetaEstado =
+                                                                                    estado ===
+                                                                                    'por_calificar'
+                                                                                        ? 'Por calificar'
+                                                                                        : estado ===
+                                                                                            'sin_iniciar'
+                                                                                          ? 'Sin iniciar'
+                                                                                          : estado ===
+                                                                                              'en_progreso'
+                                                                                            ? 'En progreso'
+                                                                                            : estado ===
+                                                                                                'vencido'
+                                                                                              ? 'Vencido'
+                                                                                              : 'Calificado';
+                                                                                return (
+                                                                                    <tr
+                                                                                        key={
+                                                                                            ejercicio.id
+                                                                                        }
+                                                                                    >
+                                                                                        <td>
+                                                                                            {
+                                                                                                ejercicio.titulo
+                                                                                            }
+                                                                                        </td>
+                                                                                        <td>
+                                                                                            {
+                                                                                                ejercicio.temario
+                                                                                            }
+                                                                                        </td>
+                                                                                        <td>
+                                                                                            {
+                                                                                                ejercicio.tipo
+                                                                                            }
+                                                                                        </td>
+                                                                                        <td>
+                                                                                            {
+                                                                                                etiquetaEstado
+                                                                                            }
+                                                                                        </td>
+                                                                                        <td>
+                                                                                            {puntos !==
+                                                                                            null &&
+                                                                                            puntos !==
+                                                                                                undefined
+                                                                                                ? `${puntos}/${ejercicio.puntos} pts`
+                                                                                                : `—/${ejercicio.puntos} pts`}
+                                                                                        </td>
+                                                                                        <td>
+                                                                                            {actividad
+                                                                                                ? formatearFechaHora(
+                                                                                                      actividad,
+                                                                                                  )
+                                                                                                : 'Sin entrega'}
+                                                                                        </td>
+                                                                                    </tr>
+                                                                                );
+                                                                            },
+                                                                        )}
+                                                                    </tbody>
+                                                                </table>
+                                                            )}
+                                                        </section>
+                                                    );
+                                                },
+                                            )}
+                                        </div>
                                     </>
                                 )}
                             </section>
@@ -2039,6 +2186,151 @@ const ReporteGrupoPage = () => {
                                                     )}
                                                 </tbody>
                                             </table>
+                                        </div>
+                                        <div className="reporte-tabla-impresion">
+                                            {ejerciciosVisibles.map(
+                                                (ejercicio) => {
+                                                    const estudiantesEjercicio =
+                                                        obtenerEstudiantesFiltradosEjercicio(
+                                                            ejercicio.id,
+                                                        );
+                                                    return (
+                                                        <section
+                                                            key={ejercicio.id}
+                                                        >
+                                                            <h2
+                                                                style={{
+                                                                    margin: '14px 0 6px',
+                                                                    fontSize:
+                                                                        '12pt',
+                                                                }}
+                                                            >
+                                                                Estudiantes
+                                                                filtrados ·{' '}
+                                                                {
+                                                                    ejercicio.titulo
+                                                                }{' '}
+                                                                (
+                                                                {
+                                                                    estudiantesEjercicio.length
+                                                                }
+                                                                )
+                                                            </h2>
+                                                            {estudiantesEjercicio.length ===
+                                                            0 ? (
+                                                                <p>
+                                                                    No hay
+                                                                    estudiantes
+                                                                    que
+                                                                    coincidan
+                                                                    con los
+                                                                    filtros
+                                                                    seleccionados.
+                                                                </p>
+                                                            ) : (
+                                                                <table>
+                                                                    <thead>
+                                                                        <tr>
+                                                                            <th>
+                                                                                Estudiante
+                                                                            </th>
+                                                                            <th>
+                                                                                Estado
+                                                                            </th>
+                                                                            <th>
+                                                                                Puntaje
+                                                                            </th>
+                                                                            <th>
+                                                                                Entrega
+                                                                                /
+                                                                                actividad
+                                                                            </th>
+                                                                        </tr>
+                                                                    </thead>
+                                                                    <tbody>
+                                                                        {estudiantesEjercicio.map(
+                                                                            ({
+                                                                                estudiante,
+                                                                                entrega,
+                                                                                estado,
+                                                                            }) => {
+                                                                                const puntos =
+                                                                                    entrega?.puntos_profesor ??
+                                                                                    entrega?.puntos;
+                                                                                const actividad =
+                                                                                    entrega?.fecha_completado ??
+                                                                                    entrega?.ultima_actividad ??
+                                                                                    null;
+                                                                                const etiquetaEstado =
+                                                                                    estado ===
+                                                                                    'por_calificar'
+                                                                                        ? 'Por calificar'
+                                                                                        : estado ===
+                                                                                            'sin_iniciar'
+                                                                                          ? 'Sin iniciar'
+                                                                                          : estado ===
+                                                                                              'en_progreso'
+                                                                                            ? 'En progreso'
+                                                                                            : estado ===
+                                                                                                'vencido'
+                                                                                              ? 'Vencido'
+                                                                                              : 'Calificado';
+                                                                                return (
+                                                                                    <tr
+                                                                                        key={
+                                                                                            estudiante.id
+                                                                                        }
+                                                                                    >
+                                                                                        <td>
+                                                                                            <div>
+                                                                                                {
+                                                                                                    estudiante.username
+                                                                                                }{' '}
+                                                                                                (
+                                                                                                {
+                                                                                                    estudiante.codigo
+                                                                                                }
+                                                                                                )
+                                                                                            </div>
+                                                                                            {estudiante.correo && (
+                                                                                                <div>
+                                                                                                    {
+                                                                                                        estudiante.correo
+                                                                                                    }
+                                                                                                </div>
+                                                                                            )}
+                                                                                        </td>
+                                                                                        <td>
+                                                                                            {
+                                                                                                etiquetaEstado
+                                                                                            }
+                                                                                        </td>
+                                                                                        <td>
+                                                                                            {puntos !==
+                                                                                            null &&
+                                                                                            puntos !==
+                                                                                                undefined
+                                                                                                ? `${puntos}/${ejercicio.puntos} pts`
+                                                                                                : `—/${ejercicio.puntos} pts`}
+                                                                                        </td>
+                                                                                        <td>
+                                                                                            {actividad
+                                                                                                ? formatearFechaHora(
+                                                                                                      actividad,
+                                                                                                  )
+                                                                                                : 'Sin entrega'}
+                                                                                        </td>
+                                                                                    </tr>
+                                                                                );
+                                                                            },
+                                                                        )}
+                                                                    </tbody>
+                                                                </table>
+                                                            )}
+                                                        </section>
+                                                    );
+                                                },
+                                            )}
                                         </div>
                                     </>
                                 )}
