@@ -73,7 +73,7 @@ const ReporteEjercicioGrupo = () => {
         ejercicioId: string;
     }>();
     const location = useLocation();
-    const [searchParams] = useSearchParams();
+    const [searchParams, setSearchParams] = useSearchParams();
     const { claveAcceso } = useContext(TokenContext);
     const { usuario } = useContext(UsuarioContext);
     const navigate = useNavigate();
@@ -84,19 +84,37 @@ const ReporteEjercicioGrupo = () => {
     const [cargando, setCargando] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [filtroEstado, setFiltroEstado] = useState<FiltroEstado>(() => {
-        const estado = searchParams.get('estado');
+        const estado =
+            searchParams.get('detalleEjercicioEstado') ??
+            searchParams.get('estado');
         return estado && estadosValidos.includes(estado as FiltroEstado)
             ? (estado as FiltroEstado)
             : 'todos';
     });
     const [busqueda, setBusqueda] = useState(
-        () => searchParams.get('q') ?? '',
+        () =>
+            searchParams.get('detalleEjercicioQ') ??
+            searchParams.get('q') ??
+            '',
     );
     const [calificandoId, setCalificandoId] = useState<number | null>(null);
     const rolReporte =
         usuario?.rol === 'profesor' || usuario?.rol === 'admin'
             ? usuario.rol
             : null;
+
+    const actualizarFiltrosUrl = (actualizaciones: Record<string, string>) => {
+        setSearchParams(
+            (anteriores) => {
+                const siguientes = new URLSearchParams(anteriores);
+                Object.entries(actualizaciones).forEach(
+                    ([parametro, valor]) => siguientes.set(parametro, valor),
+                );
+                return siguientes;
+            },
+            { replace: true },
+        );
+    };
 
     useEffect(() => {
         if (!claveAcceso || !id || !ejercicioId || !rolReporte) {
@@ -386,7 +404,10 @@ const ReporteEjercicioGrupo = () => {
         );
     }
 
-    const queryRetorno = searchParams.toString();
+    const parametrosRetorno = new URLSearchParams(searchParams);
+    parametrosRetorno.delete('detalleEjercicioEstado');
+    parametrosRetorno.delete('detalleEjercicioQ');
+    const queryRetorno = parametrosRetorno.toString();
     const rutaRetorno = `/grupos/${id}/reporte${
         queryRetorno ? `?${queryRetorno}` : ''
     }`;
@@ -572,11 +593,17 @@ const ReporteEjercicioGrupo = () => {
                                         Estado
                                         <select
                                             value={filtroEstado}
-                                            onChange={(event) =>
+                                            onChange={(event) => {
+                                                const valor =
+                                                    event.target.value as FiltroEstado;
                                                 setFiltroEstado(
-                                                    event.target.value as FiltroEstado,
-                                                )
-                                            }
+                                                    valor,
+                                                );
+                                                actualizarFiltrosUrl({
+                                                    detalleEjercicioEstado:
+                                                        valor,
+                                                });
+                                            }}
                                             className="mt-1 w-full rounded-xl border border-white/10 bg-[#181818] px-3 py-2 text-white"
                                         >
                                             <option value="todos">Todos</option>
@@ -607,9 +634,14 @@ const ReporteEjercicioGrupo = () => {
                                         Buscar estudiante
                                         <input
                                             value={busqueda}
-                                            onChange={(event) =>
-                                                setBusqueda(event.target.value)
-                                            }
+                                            onChange={(event) => {
+                                                const valor =
+                                                    event.target.value;
+                                                setBusqueda(valor);
+                                                actualizarFiltrosUrl({
+                                                    detalleEjercicioQ: valor,
+                                                });
+                                            }}
                                             placeholder="Nombre o código"
                                             className="mt-1 w-full rounded-xl border border-white/10 bg-[#181818] px-3 py-2 text-white placeholder:text-gray-600"
                                         />

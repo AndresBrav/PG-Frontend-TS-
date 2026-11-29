@@ -92,7 +92,7 @@ const ReporteEstudianteGrupo = () => {
         estudianteId: string;
     }>();
     const location = useLocation();
-    const [searchParams] = useSearchParams();
+    const [searchParams, setSearchParams] = useSearchParams();
     const { claveAcceso } = useContext(TokenContext);
     const { usuario } = useContext(UsuarioContext);
     const navigate = useNavigate();
@@ -103,32 +103,58 @@ const ReporteEstudianteGrupo = () => {
     const [error, setError] = useState<string | null>(null);
     const [calificando, setCalificando] = useState(false);
     const [temarioActivo, setTemarioActivo] = useState(
-        () => searchParams.get('temario') ?? 'todos',
+        () =>
+            searchParams.get('detalleEstudianteTemario') ??
+            searchParams.get('temario') ??
+            'todos',
     );
     const [estadoActivo, setEstadoActivo] = useState<EstadoDetalle>(() => {
-        const estado = searchParams.get('estado');
+        const estado =
+            searchParams.get('detalleEstudianteEstado') ??
+            searchParams.get('estado');
         return estado && estadosValidos.includes(estado as EstadoDetalle)
             ? (estado as EstadoDetalle)
             : 'todos';
     });
     const [criterioFecha, setCriterioFecha] =
         useState<CriterioFecha>(() => {
-            const criterio = searchParams.get('fecha');
+            const criterio =
+                searchParams.get('detalleEstudianteFecha') ??
+                searchParams.get('fecha');
             return criterio &&
                 criteriosFechaValidos.includes(criterio as CriterioFecha)
                 ? (criterio as CriterioFecha)
                 : 'entrega';
         });
     const [fechaDesde, setFechaDesde] = useState(
-        () => searchParams.get('desde') ?? '',
+        () =>
+            searchParams.get('detalleEstudianteDesde') ??
+            searchParams.get('desde') ??
+            '',
     );
     const [fechaHasta, setFechaHasta] = useState(
-        () => searchParams.get('hasta') ?? '',
+        () =>
+            searchParams.get('detalleEstudianteHasta') ??
+            searchParams.get('hasta') ??
+            '',
     );
     const rolReporte =
         usuario?.rol === 'profesor' || usuario?.rol === 'admin'
             ? usuario.rol
             : null;
+
+    const actualizarFiltrosUrl = (actualizaciones: Record<string, string>) => {
+        setSearchParams(
+            (anteriores) => {
+                const siguientes = new URLSearchParams(anteriores);
+                Object.entries(actualizaciones).forEach(
+                    ([parametro, valor]) => siguientes.set(parametro, valor),
+                );
+                return siguientes;
+            },
+            { replace: true },
+        );
+    };
 
     useEffect(() => {
         if (!claveAcceso || !id || !rolReporte) {
@@ -439,7 +465,15 @@ const ReporteEstudianteGrupo = () => {
         );
     }
 
-    const queryRetorno = searchParams.toString();
+    const parametrosRetorno = new URLSearchParams(searchParams);
+    [
+        'detalleEstudianteTemario',
+        'detalleEstudianteEstado',
+        'detalleEstudianteFecha',
+        'detalleEstudianteDesde',
+        'detalleEstudianteHasta',
+    ].forEach((parametro) => parametrosRetorno.delete(parametro));
+    const queryRetorno = parametrosRetorno.toString();
     const rutaRetorno = `/grupos/${id}/reporte${
         queryRetorno ? `?${queryRetorno}` : ''
     }`;
@@ -510,9 +544,13 @@ const ReporteEstudianteGrupo = () => {
                                     Temario
                                     <select
                                         value={temarioActivo}
-                                        onChange={(event) =>
-                                            setTemarioActivo(event.target.value)
-                                        }
+                                        onChange={(event) => {
+                                            const valor = event.target.value;
+                                            setTemarioActivo(valor);
+                                            actualizarFiltrosUrl({
+                                                detalleEstudianteTemario: valor,
+                                            });
+                                        }}
                                         className="mt-1 w-full rounded-xl border border-white/10 bg-[#181818] px-3 py-2 text-white focus:border-[#FF7C02] focus:outline-none"
                                     >
                                         <option value="todos">Todos</option>
@@ -530,11 +568,14 @@ const ReporteEstudianteGrupo = () => {
                                     Estado
                                     <select
                                         value={estadoActivo}
-                                        onChange={(event) =>
-                                            setEstadoActivo(
-                                                event.target.value as EstadoDetalle,
-                                            )
-                                        }
+                                        onChange={(event) => {
+                                            const valor =
+                                                event.target.value as EstadoDetalle;
+                                            setEstadoActivo(valor);
+                                            actualizarFiltrosUrl({
+                                                detalleEstudianteEstado: valor,
+                                            });
+                                        }}
                                         className="mt-1 w-full rounded-xl border border-white/10 bg-[#181818] px-3 py-2 text-white focus:border-[#FF7C02] focus:outline-none"
                                     >
                                         <option value="todos">Todos</option>
@@ -561,11 +602,14 @@ const ReporteEstudianteGrupo = () => {
                                     Filtrar fecha de
                                     <select
                                         value={criterioFecha}
-                                        onChange={(event) =>
-                                            setCriterioFecha(
-                                                event.target.value as CriterioFecha,
-                                            )
-                                        }
+                                        onChange={(event) => {
+                                            const valor =
+                                                event.target.value as CriterioFecha;
+                                            setCriterioFecha(valor);
+                                            actualizarFiltrosUrl({
+                                                detalleEstudianteFecha: valor,
+                                            });
+                                        }}
                                         className="mt-1 w-full rounded-xl border border-white/10 bg-[#181818] px-3 py-2 text-white focus:border-[#FF7C02] focus:outline-none"
                                     >
                                         <option value="creacion">
@@ -588,9 +632,13 @@ const ReporteEstudianteGrupo = () => {
                                         <input
                                             type="date"
                                             value={fechaDesde}
-                                            onChange={(event) =>
-                                                setFechaDesde(event.target.value)
-                                            }
+                                            onChange={(event) => {
+                                                const valor = event.target.value;
+                                                setFechaDesde(valor);
+                                                actualizarFiltrosUrl({
+                                                    detalleEstudianteDesde: valor,
+                                                });
+                                            }}
                                             className="mt-1 w-full rounded-xl border border-white/10 bg-[#181818] px-3 py-2 text-white"
                                         />
                                     </label>
@@ -599,9 +647,13 @@ const ReporteEstudianteGrupo = () => {
                                         <input
                                             type="date"
                                             value={fechaHasta}
-                                            onChange={(event) =>
-                                                setFechaHasta(event.target.value)
-                                            }
+                                            onChange={(event) => {
+                                                const valor = event.target.value;
+                                                setFechaHasta(valor);
+                                                actualizarFiltrosUrl({
+                                                    detalleEstudianteHasta: valor,
+                                                });
+                                            }}
                                             className="mt-1 w-full rounded-xl border border-white/10 bg-[#181818] px-3 py-2 text-white"
                                         />
                                     </label>
@@ -615,6 +667,13 @@ const ReporteEstudianteGrupo = () => {
                                     setCriterioFecha('entrega');
                                     setFechaDesde('');
                                     setFechaHasta('');
+                                    actualizarFiltrosUrl({
+                                        detalleEstudianteTemario: 'todos',
+                                        detalleEstudianteEstado: 'todos',
+                                        detalleEstudianteFecha: 'entrega',
+                                        detalleEstudianteDesde: '',
+                                        detalleEstudianteHasta: '',
+                                    });
                                 }}
                                 className="mt-3 text-sm text-[#FF9A3D] hover:text-white"
                             >
