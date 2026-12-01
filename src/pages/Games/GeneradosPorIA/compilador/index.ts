@@ -24,6 +24,7 @@ export {
 export type {
     CallbacksEjecucion,
     ContextoIteracion,
+    EvaluacionEstado,
     EstadoEjecucion,
     Linea,
     ResultadoEjecucion,

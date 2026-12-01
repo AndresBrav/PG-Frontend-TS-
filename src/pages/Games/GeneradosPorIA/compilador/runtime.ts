@@ -177,12 +177,25 @@ export async function ejecutarPseudocodigo(
     };
     let __debugPaso = 0;
     let __debugUltimo = '';
-    const __debug = (pares, numLinea, instruccion, iteraciones) => {
+    const __evaluacionesPendientes = [];
+    const __textoDebug = (valor) =>
+        typeof valor === 'boolean' ? (valor ? 'VERDADERO' : 'FALSO') : String(valor);
+    const __registrarEvaluacion = (expresion, valor) => {
+        __evaluacionesPendientes.push({ expresion, valor: __textoDebug(valor) });
+        return valor;
+    };
+    const __tomarEvaluaciones = () => __evaluacionesPendientes.splice(0);
+    const __debug = (pares, numLinea, instruccion, iteraciones, evento, evaluaciones, salidaActual) => {
         if (!callbacks.onEstado) return;
         __debugPaso++;
         // Para programas con cientos de miles de pasos solo se
-        // reenvían al panel los primeros 300 pasos y luego 1 de cada 1000.
-        if (__debugPaso > 300 && __debugPaso % 1000 !== 0) return;
+        // reenvían al panel los primeros 300 pasos y luego 1 de cada 1000,
+        // conservando siempre las salidas y las condiciones falsas finales.
+        const esEventoFinal =
+            evento === 'salida' ||
+            (evento === 'condicion' &&
+                evaluaciones[evaluaciones.length - 1]?.valor === 'FALSO');
+        if (__debugPaso > 300 && __debugPaso % 1000 !== 0 && !esEventoFinal) return;
         const variables = [];
         for (const par of pares) {
             if (par[1] === undefined) continue;
@@ -195,16 +208,37 @@ export async function ejecutarPseudocodigo(
             '|' +
             JSON.stringify(variables) +
             '|' +
-            JSON.stringify(iteraciones);
+            JSON.stringify(iteraciones) +
+            '|' +
+            JSON.stringify(evaluaciones) +
+            '|' +
+            evento +
+            '|' +
+            salidaActual;
         if (huella === __debugUltimo) return;
         __debugUltimo = huella;
         callbacks.onEstado({
             paso: __debugPaso,
             linea: numLinea,
             instruccion,
+            evento,
             iteraciones,
+            evaluaciones,
+            salida: salidaActual,
             variables,
         });
+    };
+    const __evaluarCondicion = (pares, numLinea, instruccion, iteraciones, expresion, valor) => {
+        const evaluaciones = __tomarEvaluaciones();
+        const etiquetaNormalizada = expresion.replace(/^\\((.*)\\)$/, '$1');
+        if (!evaluaciones.some((e) => e.expresion === etiquetaNormalizada)) {
+            evaluaciones.push({
+                expresion: etiquetaNormalizada,
+                valor: __textoDebug(valor),
+            });
+        }
+        __debug(pares, numLinea, instruccion, iteraciones, 'condicion', evaluaciones);
+        return Boolean(valor);
     };
     const __ultimoMensaje = { valor: '' };
     const __leer = async (nombre, tipo) => {

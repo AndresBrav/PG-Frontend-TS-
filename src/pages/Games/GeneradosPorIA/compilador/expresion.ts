@@ -23,10 +23,108 @@ class Expresion {
     private pos = 0;
     // Línea de origen para mensajes de error precisos (opcional).
     private linea?: Linea;
+    private capturarEvaluaciones: boolean;
 
-    constructor(toks: Token[], linea?: Linea) {
+    constructor(
+        toks: Token[],
+        linea?: Linea,
+        capturarEvaluaciones = false
+    ) {
         this.toks = toks;
         this.linea = linea;
+        this.capturarEvaluaciones = capturarEvaluaciones;
+    }
+
+    private registrarEvaluacion(
+        expresion: string,
+        etiquetaOrigen = expresion
+    ): string {
+        if (!this.capturarEvaluaciones) return expresion;
+        const etiqueta = this.limpiarRegistros(etiquetaOrigen).replace(
+            /^\((.*)\)$/,
+            '$1'
+        );
+        return `__registrarEvaluacion(${JSON.stringify(etiqueta)}, ${expresion})`;
+    }
+
+    private limpiarRegistros(expresion: string): string {
+        const prefijo = '__registrarEvaluacion(';
+        let resultado = '';
+        let indice = 0;
+
+        while (indice < expresion.length) {
+            if (expresion[indice] === '"' || expresion[indice] === "'") {
+                const comilla = expresion[indice];
+                let cursor = indice + 1;
+                let escape = false;
+                while (cursor < expresion.length) {
+                    const caracter = expresion[cursor];
+                    if (escape) {
+                        escape = false;
+                    } else if (caracter === '\\') {
+                        escape = true;
+                    } else if (caracter === comilla) {
+                        cursor++;
+                        break;
+                    }
+                    cursor++;
+                }
+                resultado += expresion.slice(indice, cursor);
+                indice = cursor;
+                continue;
+            }
+            if (!expresion.startsWith(prefijo, indice)) {
+                resultado += expresion[indice];
+                indice++;
+                continue;
+            }
+
+            const inicioArgumentos = indice + prefijo.length;
+            let profundidad = 1;
+            let coma = -1;
+            let comilla: string | null = null;
+            let escape = false;
+            let fin = -1;
+
+            for (let cursor = inicioArgumentos; cursor < expresion.length; cursor++) {
+                const caracter = expresion[cursor];
+                if (comilla) {
+                    if (escape) {
+                        escape = false;
+                    } else if (caracter === '\\') {
+                        escape = true;
+                    } else if (caracter === comilla) {
+                        comilla = null;
+                    }
+                    continue;
+                }
+                if (caracter === '"' || caracter === "'") {
+                    comilla = caracter;
+                } else if (caracter === '(') {
+                    profundidad++;
+                } else if (caracter === ')') {
+                    profundidad--;
+                    if (profundidad === 0) {
+                        fin = cursor;
+                        break;
+                    }
+                } else if (caracter === ',' && profundidad === 1) {
+                    coma = cursor;
+                }
+            }
+
+            if (coma < 0 || fin < 0) {
+                resultado += expresion[indice];
+                indice++;
+                continue;
+            }
+            resultado += this.limpiarRegistros(
+                expresion.slice(coma + 1, fin).trim()
+            );
+            indice = fin + 1;
+        }
+
+        return resultado;
     }
 
     /** Error de sintaxis con número de línea (si se conoce la línea). */
@@ -71,7 +169,9 @@ class Expresion {
                     `falta una expresión después de '${esO ? 'O' : 'Y'}'.`
                 );
             }
-            izq = `(${izq} ${esO ? '||' : '&&'} ${der})`;
+            izq = this.registrarEvaluacion(
+                `(${izq} ${esO ? '||' : '&&'} ${der})`
+            );
         }
         return izq;
     }
@@ -87,7 +187,9 @@ class Expresion {
                     `falta una expresión después de '${esY ? 'Y' : 'O'}'.`
                 );
             }
-            izq = `(${izq} ${esY ? '&&' : '||'} ${der})`;
+            izq = this.registrarEvaluacion(
+                `(${izq} ${esY ? '&&' : '||'} ${der})`
+            );
         }
         return izq;
     }
@@ -126,7 +228,10 @@ class Expresion {
             } else {
                 jsOp = op;
             }
-            izq = `(${izq} ${jsOp} ${der})`;
+            izq = this.registrarEvaluacion(
+                `(${izq} ${jsOp} ${der})`,
+                `(${this.limpiarRegistros(izq)} ${op} ${this.limpiarRegistros(der)})`
+            );
         }
         return izq;
     }
@@ -173,7 +278,7 @@ class Expresion {
             if (t.tipo === 'word' && normVar(t.val) === 'div') {
                 izq = `Math.floor(${izq} / ${der})`;
             } else if (t.tipo === 'word' && normVar(t.val) === 'mod') {
-                izq = `(${izq} % ${der})`;
+                izq = this.registrarEvaluacion(`(${izq} % ${der})`);
             } else {
                 izq = `(${izq} ${t.val} ${der})`;
             }

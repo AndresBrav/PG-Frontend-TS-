@@ -23,6 +23,11 @@ export interface VariableEstado {
     valor: string;
 }
 
+export interface EvaluacionEstado {
+    expresion: string;
+    valor: string;
+}
+
 export interface ContextoIteracion {
     tipo: 'Para' | 'Mientras' | 'Repetir';
     iteracion: number;
@@ -37,8 +42,14 @@ export interface EstadoEjecucion {
     linea?: number;
     /** Instrucción de origen asociada a esta captura. */
     instruccion?: string;
+    /** Tipo de evento que produjo la captura. */
+    evento?: 'condicion' | 'asignacion' | 'lectura' | 'salida' | 'instruccion';
     /** Ciclos activos al momento de registrar la captura. */
     iteraciones?: ContextoIteracion[];
+    /** Expresiones evaluadas durante el evento. */
+    evaluaciones?: EvaluacionEstado[];
+    /** Texto emitido en la consola durante el evento, si corresponde. */
+    salida?: string;
     variables: VariableEstado[];
 }
 

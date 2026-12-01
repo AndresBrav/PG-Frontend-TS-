@@ -270,11 +270,33 @@ const PanelVariablesEjecucion = ({
     }, [cortado, captura]);
 
     const nombresVisibles = useMemo(
-        () => nombres.filter((n) => !variablesOcultas.has(n)),
+        () =>
+            nombres.filter(
+                (n) => !variablesOcultas.has(`variable:${n}`)
+            ),
         [nombres, variablesOcultas]
     );
 
     const filas = useMemo(() => cortado.slice(-MAX_FILAS), [cortado]);
+    const nombresEvaluacion = useMemo(() => {
+        const vistos = new Set<string>();
+        for (const capturaDe of filas) {
+            for (const evaluacion of capturaDe.evaluaciones ?? []) {
+                vistos.add(evaluacion.expresion);
+            }
+        }
+        return [...vistos];
+    }, [filas]);
+    const nombresEvaluacionVisibles = nombresEvaluacion.filter(
+        (nombre) => !variablesOcultas.has(`evaluacion:${nombre}`)
+    );
+    const eventoVisible = !variablesOcultas.has('columna:evento');
+    const salidaVisible = !variablesOcultas.has('columna:salida');
+    const cantidadColumnasVisibles =
+        (eventoVisible ? 1 : 0) +
+        nombresVisibles.length +
+        nombresEvaluacionVisibles.length +
+        (salidaVisible ? 1 : 0);
     const accesosArregloPorFila = useMemo(
         () =>
             filas.map((capturaDe) => {
@@ -590,6 +612,71 @@ const PanelVariablesEjecucion = ({
     const colorDeNombre = (nombre: string) =>
         colorDe(perfiles.find((p) => p.nombre === nombre)?.indice ?? 0);
 
+    const etiquetaEvento = (capturaDe: EstadoEjecucion): string => {
+        if (capturaDe.evento === 'condicion') {
+            const evaluaciones = capturaDe.evaluaciones ?? [];
+            const condicion = evaluaciones[evaluaciones.length - 1];
+            return condicion
+                ? `Evaluar ${condicion.expresion}`
+                : 'Evaluar condición';
+        }
+        const instruccion = capturaDe.instruccion?.trim() ?? '';
+        if (capturaDe.evento === 'asignacion') {
+            const destino = instruccion.match(/^(.+?)\s*<-/)?.[1];
+            return destino ? `Asignar ${destino}` : 'Asignación';
+        }
+        if (capturaDe.evento === 'lectura') return 'Leer';
+        if (capturaDe.evento === 'salida') return 'Escribir';
+        return 'Instrucción';
+    };
+
+    const encabezadoColumna = (clave: string, etiqueta: string) => (
+        <th
+            key={clave}
+            style={{
+                padding: '6px 12px',
+                fontSize: 14,
+                fontFamily: 'var(--mono)',
+                textAlign: 'left',
+                borderBottom: '1px solid var(--border)',
+                color: '#94A3B8',
+                whiteSpace: 'nowrap',
+                backgroundColor: 'var(--sidebar-bg)',
+            }}
+        >
+            <div
+                style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                }}
+            >
+                <span>{etiqueta}</span>
+                <button
+                    type="button"
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        alternarVisibilidadVariable(clave);
+                    }}
+                    title={`Ocultar columna ${etiqueta} de la tabla`}
+                    style={{
+                        background: 'transparent',
+                        border: 'none',
+                        cursor: 'pointer',
+                        padding: '1px 2px',
+                        opacity: 0.7,
+                        color: 'inherit',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                    }}
+                >
+                    <IconoOjo visible={true} size={13} />
+                </button>
+            </div>
+        </th>
+    );
+
     const armarFilas = (): Record<string, string>[] =>
         filas.map((capturaDe, idxFila) => {
             const fila: Record<string, string> = {};
@@ -821,7 +908,7 @@ const PanelVariablesEjecucion = ({
                                 const cambio =
                                     anterior !== null && previo !== v.valor;
                                 const estaOculta = variablesOcultas.has(
-                                    v.nombre
+                                    `variable:${v.nombre}`
                                 );
                                 return (
                                     <span
@@ -856,7 +943,7 @@ const PanelVariablesEjecucion = ({
                                             type="button"
                                             onClick={() =>
                                                 alternarVisibilidadVariable(
-                                                    v.nombre
+                                                    `variable:${v.nombre}`
                                                 )
                                             }
                                             title={
@@ -952,7 +1039,7 @@ const PanelVariablesEjecucion = ({
                         </div>
 
                         {/* Traza histórica tipo PSeInt */}
-                        {nombres.length > 0 && filas.length > 0 && (
+                        {filas.length > 0 && (
                             <div
                                 style={{
                                     display: 'flex',
@@ -1095,6 +1182,11 @@ const PanelVariablesEjecucion = ({
                                                     >
                                                         paso
                                                     </th>
+                                                    {eventoVisible &&
+                                                        encabezadoColumna(
+                                                            'columna:evento',
+                                                            'Evento'
+                                                        )}
                                                     <th
                                                         style={{
                                                             padding: '6px 12px',
@@ -1163,7 +1255,7 @@ const PanelVariablesEjecucion = ({
                                                                             ) => {
                                                                                 e.stopPropagation();
                                                                                 alternarVisibilidadVariable(
-                                                                                    nombre
+                                                                                    `variable:${nombre}`
                                                                                 );
                                                                             }}
                                                                             title={`Ocultar columna ${nombre} de la tabla`}
@@ -1198,6 +1290,18 @@ const PanelVariablesEjecucion = ({
                                                             );
                                                         }
                                                     )}
+                                                    {nombresEvaluacionVisibles.map(
+                                                        (nombre) =>
+                                                            encabezadoColumna(
+                                                                `evaluacion:${nombre}`,
+                                                                nombre
+                                                            )
+                                                    )}
+                                                    {salidaVisible &&
+                                                        encabezadoColumna(
+                                                            'columna:salida',
+                                                            'Salida'
+                                                        )}
                                                 </tr>
                                             </thead>
                                             <tbody>
@@ -1205,7 +1309,7 @@ const PanelVariablesEjecucion = ({
                                                     const filasArray =
                                                         armarFilas();
                                                     if (
-                                                        nombresVisibles.length ===
+                                                        cantidadColumnasVisibles ===
                                                         0
                                                     ) {
                                                         return (
@@ -1290,6 +1394,9 @@ const PanelVariablesEjecucion = ({
                                                                     }}
                                                                 >
                                                                     <td
+                                                                        title={
+                                                                            capturaFila?.instruccion
+                                                                        }
                                                                         style={{
                                                                             padding:
                                                                                 '6px 12px',
@@ -1308,6 +1415,31 @@ const PanelVariablesEjecucion = ({
                                                                         {pasoActual ??
                                                                             '—'}
                                                                     </td>
+                                                                    {eventoVisible && (
+                                                                        <td
+                                                                            style={{
+                                                                                padding:
+                                                                                    '6px 12px',
+                                                                                fontSize: 12,
+                                                                                whiteSpace:
+                                                                                    'nowrap',
+                                                                                color:
+                                                                                    capturaFila?.evento ===
+                                                                                    'condicion'
+                                                                                        ? '#FBBF24'
+                                                                                        : capturaFila?.evento ===
+                                                                                            'salida'
+                                                                                          ? '#4ADE80'
+                                                                                          : '#94A3B8',
+                                                                            }}
+                                                                        >
+                                                                            {capturaFila
+                                                                                ? etiquetaEvento(
+                                                                                      capturaFila
+                                                                                  )
+                                                                                : '—'}
+                                                                        </td>
+                                                                    )}
                                                                     <td
                                                                         style={{
                                                                             padding:
@@ -1535,6 +1667,60 @@ const PanelVariablesEjecucion = ({
                                                                                 </td>
                                                                             );
                                                                         }
+                                                                    )}
+                                                                    {nombresEvaluacionVisibles.map(
+                                                                        (nombre) => {
+                                                                            const evaluacion =
+                                                                                capturaFila?.evaluaciones?.filter(
+                                                                                    (item) =>
+                                                                                        item.expresion ===
+                                                                                        nombre
+                                                                                );
+                                                                            const valorEvaluacion =
+                                                                                evaluacion?.[
+                                                                                    evaluacion.length -
+                                                                                        1
+                                                                                ];
+                                                                            return (
+                                                                                <td
+                                                                                    key={`evaluacion:${nombre}`}
+                                                                                    style={{
+                                                                                        padding:
+                                                                                            '6px 14px',
+                                                                                        fontSize: 13,
+                                                                                        fontFamily:
+                                                                                            'var(--mono)',
+                                                                                        whiteSpace:
+                                                                                            'nowrap',
+                                                                                        color: valorEvaluacion
+                                                                                            ? '#FBBF24'
+                                                                                            : '#555',
+                                                                                    }}
+                                                                                >
+                                                                                    {valorEvaluacion?.valor ??
+                                                                                        '—'}
+                                                                                </td>
+                                                                            );
+                                                                        }
+                                                                    )}
+                                                                    {salidaVisible && (
+                                                                        <td
+                                                                            style={{
+                                                                                padding:
+                                                                                    '6px 14px',
+                                                                                fontSize: 13,
+                                                                                fontFamily:
+                                                                                    'var(--mono)',
+                                                                                whiteSpace:
+                                                                                    'nowrap',
+                                                                                color: capturaFila?.salida
+                                                                                    ? '#4ADE80'
+                                                                                    : '#555',
+                                                                            }}
+                                                                        >
+                                                                            {capturaFila?.salida ??
+                                                                                '—'}
+                                                                        </td>
                                                                     )}
                                                                 </tr>
                                                             );

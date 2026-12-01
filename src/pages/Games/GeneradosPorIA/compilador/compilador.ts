@@ -85,6 +85,9 @@ class Compilador {
             k === 'definir' ||
             k === 'dimension' ||
             k === 'si' ||
+            k === 'mientras' ||
+            k === 'para' ||
+            k === 'repetir' ||
             k === 'finalizar' ||
             k === 'terminar' || k === 'romper' || k === 'interrumpir' || k === 'continuar';
         switch (k) {
@@ -152,7 +155,15 @@ class Compilador {
                 this.compilarAsignacion();
         }
         if (this.debug && !esDeclaracion) {
-            this.emitirDebug(lineaSentencia);
+            const evento =
+                k === 'leer'
+                    ? 'lectura'
+                    : k === 'escribir' || k === 'escribe' || k === 'esc'
+                      ? 'salida'
+                      : k === 'mientras' || k === 'para' || k === 'segun'
+                        ? 'instruccion'
+                        : 'asignacion';
+            this.emitirDebug(lineaSentencia, evento);
         }
     }
 
@@ -160,33 +171,74 @@ class Compilador {
      * Modo debug: tras cada instrucción emite una llamada __debug(...)
      * con los valores actuales de las variables declaradas hasta aquí.
      */
-    private emitirDebug(linea = this.lineas[this.i]): void {
+    private paresDebug(
+        sobrescrituras: Record<string, string> = {}
+    ): string {
+        return [...this.declaradas]
+            .map((v) => {
+                const valor = sobrescrituras[v]
+                    ? sobrescrituras[v]
+                    : `typeof ${v} === 'object' && ${v} !== null ? JSON.stringify(${v}) : ${v}`;
+                return `['${v}', ${valor}]`;
+            })
+            .join(', ');
+    }
+
+    private iteracionesDebug(
+        siguienteIteracion = false,
+        sobrescrituras: Record<string, string> = {}
+    ): string {
+        return `[${this.ciclosDebug
+            .map((ciclo, indice) => {
+                const iteracion =
+                    siguienteIteracion && indice === this.ciclosDebug.length - 1
+                        ? `(${ciclo.contador} + 1)`
+                        : ciclo.contador;
+                return `{ tipo: ${JSON.stringify(ciclo.tipo)}, iteracion: ${iteracion}, variable: ${JSON.stringify(ciclo.variable ?? null)}, valor: ${
+                    ciclo.variable
+                        ? `String(${sobrescrituras[ciclo.variable] ?? ciclo.variable})`
+                        : 'null'
+                } }`;
+            })
+            .join(', ')}]`;
+    }
+
+    private codigoCondicion(
+        condicion: string,
+        linea: Linea,
+        expresion: string,
+        opciones: {
+            siguienteIteracion?: boolean;
+            sobrescrituras?: Record<string, string>;
+        } = {}
+    ): string {
+        if (!this.debug) return condicion;
+        return `__evaluarCondicion([${this.paresDebug(opciones.sobrescrituras)}], ${
+            linea.numero
+        }, ${JSON.stringify(linea.texto ?? '')}, ${this.iteracionesDebug(
+            opciones.siguienteIteracion,
+            opciones.sobrescrituras
+        )}, ${JSON.stringify(expresion)}, (${condicion}))`;
+    }
+
+    private emitirDebug(
+        linea = this.lineas[this.i],
+        evento: 'condicion' | 'asignacion' | 'lectura' | 'salida' | 'instruccion' = 'instruccion'
+    ): void {
         if (!this.debug) {
             return;
         }
-        const nombres = [...this.declaradas];
-        if (nombres.length === 0) {
-            return;
-        }
-        const pares = nombres
-            .map(
-                (v) =>
-                    `['${v}', typeof ${v} === 'object' && ${v} !== null ? JSON.stringify(${v}) : ${v}]`
-            )
-            .join(', ');
-        const iteraciones = `[${this.ciclosDebug
-            .map(
-                (ciclo) =>
-                    `{ tipo: ${JSON.stringify(ciclo.tipo)}, iteracion: ${ciclo.contador}, variable: ${JSON.stringify(ciclo.variable ?? null)}, valor: ${
-                        ciclo.variable
-                            ? `String(${ciclo.variable})`
-                            : 'null'
-                    } }`,
-            )
-            .join(', ')}]`;
+        const pares = this.paresDebug();
+        const iteraciones = this.iteracionesDebug();
         this.out.push(
-            `try { __debug([${pares}], ${linea?.numero ?? 0}, ${JSON.stringify(linea?.texto ?? '')}, ${iteraciones}); } catch (e) {}`
+            `try { __debug([${pares}], ${linea?.numero ?? 0}, ${JSON.stringify(linea?.texto ?? '')}, ${iteraciones}, ${JSON.stringify(evento)}, __tomarEvaluaciones(), ${
+                evento === 'salida' ? 'salida[salida.length - 1]' : 'undefined'
+            }); } catch (e) {}`
         );
+    }
+
+    private textoExpresion(tokens: Token[]): string {
+        return tokens.map((token) => token.val).join(' ');
     }
 
     /**
@@ -479,7 +531,7 @@ class Compilador {
                 return;
             }
         }
-        const exp = new Expresion(resto, linea);
+        const exp = new Expresion(resto, linea, this.debug);
         const args = exp.argumentos();
         if (!exp.esFinal()) {
             this.errorSintaxis(
@@ -509,7 +561,7 @@ class Compilador {
             this.errorSintaxis(linea, "se esperaba 'Entonces' en el Si.");
         }
         const condToks = linea.toks.slice(1, idxEntonces);
-        const expCond = new Expresion(condToks, linea);
+        const expCond = new Expresion(condToks, linea, this.debug);
         const cond = expCond.parse();
         if (cond === '') {
             this.errorSintaxis(linea, 'se esperaba la condición en el Si.');
@@ -527,10 +579,12 @@ class Compilador {
                 `no se esperaba '${extra.val}' después de 'Entonces' (las instrucciones del Si van en las líneas siguientes).`
             );
         }
-        if (this.debug) {
-            this.emitirDebug(linea);
-        }
-        this.out.push(`if (${cond}) {`);
+        const condicionTrazada = this.codigoCondicion(
+            cond,
+            linea,
+            this.textoExpresion(condToks)
+        );
+        this.out.push(`if (${condicionTrazada}) {`);
         this.i++;
         this.recorrerHasta(['finsi', 'sino'], {
             linea,
@@ -577,7 +631,7 @@ class Compilador {
             this.errorSintaxis(linea, "se esperaba 'Hacer' en el Mientras.");
         }
         const condToks = linea.toks.slice(1, idxHacer);
-        const expCond = new Expresion(condToks, linea);
+        const expCond = new Expresion(condToks, linea, this.debug);
         const cond = expCond.parse();
         if (cond === '') {
             this.errorSintaxis(
@@ -596,17 +650,20 @@ class Compilador {
             : null;
         if (contadorIteracion) {
             this.out.push(`{ let ${contadorIteracion} = 0;`);
-        }
-        this.out.push(
-            `while (${cond}) { ${contadorIteracion ? `${contadorIteracion}++; ` : ''}__paso();`
-        );
-        if (contadorIteracion) {
             this.ciclosDebug.push({
                 tipo: 'Mientras',
                 contador: contadorIteracion,
             });
-            this.emitirDebug(linea);
         }
+        const condicionTrazada = this.codigoCondicion(
+            cond,
+            linea,
+            this.textoExpresion(condToks),
+            { siguienteIteracion: Boolean(contadorIteracion) }
+        );
+        this.out.push(
+            `while (${condicionTrazada}) { ${contadorIteracion ? `${contadorIteracion}++; ` : ''}__paso();`
+        );
         this.i++;
         this.recorrerHasta(['finmientras'], {
             linea,
@@ -748,17 +805,28 @@ class Compilador {
         this.out.push(
             `{ const ${pasoVar} = ${pasoVal}; const ${limVar} = ${fin};${contadorIteracion ? ` let ${contadorIteracion} = 0;` : ''}`
         );
-        this.out.push(
-            `for (let ${ctrlVar} = ${ini}; ${pasoVar} > 0 ? ${ctrlVar} <= ${limVar} : ${ctrlVar} >= ${limVar}; ) { ${vNombre} = ${ctrlVar}; ${contadorIteracion ? `${contadorIteracion}++; ` : ''}__paso();`
-        );
         if (contadorIteracion) {
             this.ciclosDebug.push({
                 tipo: 'Para',
                 contador: contadorIteracion,
                 variable: vNombre,
             });
-            this.emitirDebug(linea);
         }
+        const condicionPara = `${pasoVar} > 0 ? ${ctrlVar} <= ${limVar} : ${ctrlVar} >= ${limVar}`;
+        const condicionTrazada = contadorIteracion
+            ? this.codigoCondicion(
+                  condicionPara,
+                  linea,
+                  `¿${vNombre} dentro del rango del Para?`,
+                  {
+                      siguienteIteracion: true,
+                      sobrescrituras: { [vNombre]: ctrlVar },
+                  }
+              )
+            : condicionPara;
+        this.out.push(
+            `for (let ${ctrlVar} = ${ini}; ${condicionTrazada}; ) { ${vNombre} = ${ctrlVar}; ${contadorIteracion ? `${contadorIteracion}++; ` : ''}__paso();`
+        );
         this.i++;
         this.recorrerHasta(['finpara'], {
             linea,
@@ -815,9 +883,11 @@ class Compilador {
             ) {
                 inicioHasta = 2;
             }
+            const condToks = lineaHasta.toks.slice(inicioHasta);
             const expCond = new Expresion(
-                lineaHasta.toks.slice(inicioHasta),
-                lineaHasta
+                condToks,
+                lineaHasta,
+                this.debug
             );
             cond = expCond.parse();
             if (cond === '') {
@@ -832,12 +902,17 @@ class Compilador {
                     `no se esperaba '${expCond.actual()?.val}' en la condición del Repetir.`
                 );
             }
+            cond = this.codigoCondicion(
+                cond,
+                lineaHasta,
+                this.textoExpresion(condToks)
+            );
             this.i++;
         }
+        this.out.push(`} while (!(${cond}));`);
         if (contadorIteracion) {
             this.ciclosDebug.pop();
         }
-        this.out.push(`} while (!(${cond}));`);
         if (contadorIteracion) {
             this.out.push('}');
         }
@@ -1368,7 +1443,7 @@ class Compilador {
             this.erro(linea);
         }
         const exprToks = linea.toks.slice(opIdx + 1);
-        const expAsg = new Expresion(exprToks, linea);
+        const expAsg = new Expresion(exprToks, linea, this.debug);
         const expr = expAsg.parse();
         if (expr === '') {
             this.errorSintaxis(
