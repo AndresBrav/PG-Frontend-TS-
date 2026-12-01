@@ -40,11 +40,41 @@ class Expresion {
         etiquetaOrigen = expresion
     ): string {
         if (!this.capturarEvaluaciones) return expresion;
-        const etiqueta = this.limpiarRegistros(etiquetaOrigen).replace(
-            /^\((.*)\)$/,
-            '$1'
+        const etiqueta = this.formatearEtiqueta(
+            this.limpiarRegistros(etiquetaOrigen).replace(
+                /^\((.*)\)$/,
+                '$1'
+            )
         );
         return `__registrarEvaluacion(${JSON.stringify(etiqueta)}, ${expresion})`;
+    }
+
+    private formatearEtiqueta(expresion: string): string {
+        let resultado = '';
+        let comilla: string | null = null;
+        let escape = false;
+
+        for (const caracter of expresion) {
+            if (comilla) {
+                resultado += caracter;
+                if (escape) {
+                    escape = false;
+                } else if (caracter === '\\') {
+                    escape = true;
+                } else if (caracter === comilla) {
+                    comilla = null;
+                }
+            } else if (caracter === '"' || caracter === "'") {
+                comilla = caracter;
+                resultado += caracter;
+            } else if (caracter === '%') {
+                resultado += ' MOD ';
+            } else {
+                resultado += caracter;
+            }
+        }
+
+        return resultado.replace(/\s+/g, ' ').trim();
     }
 
     private limpiarRegistros(expresion: string): string {
@@ -278,7 +308,10 @@ class Expresion {
             if (t.tipo === 'word' && normVar(t.val) === 'div') {
                 izq = `Math.floor(${izq} / ${der})`;
             } else if (t.tipo === 'word' && normVar(t.val) === 'mod') {
-                izq = this.registrarEvaluacion(`(${izq} % ${der})`);
+                izq = this.registrarEvaluacion(
+                    `(${izq} % ${der})`,
+                    `(${this.limpiarRegistros(izq)} MOD ${this.limpiarRegistros(der)})`
+                );
             } else {
                 izq = `(${izq} ${t.val} ${der})`;
             }

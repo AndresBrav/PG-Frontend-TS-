@@ -1,4 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+    useEffect,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+} from 'react';
 import { normVar } from '../compilador';
 import type {
     ContextoIteracion,
@@ -36,7 +42,7 @@ const TABS: { id: TabVisual; etiqueta: string; titulo: string }[] = [
     {
         id: 'escritorio',
         etiqueta: '🧾 Escritorio',
-        titulo: 'valores antes y después de cada asignación',
+        titulo: 'asignaciones, condiciones, lecturas y salidas por paso',
     },
     {
         id: 'evolucion',
@@ -212,6 +218,8 @@ const PanelVariablesEjecucion = ({
 
     const onLineaActivaRef = useRef(onLineaActiva);
     onLineaActivaRef.current = onLineaActiva;
+    const tablaTrazaRef = useRef<HTMLDivElement>(null);
+    const tablaEscritorioRef = useRef<HTMLDivElement>(null);
 
     const total = historial.length;
     const ultima = total > 0 ? historial[total - 1] : null;
@@ -391,6 +399,41 @@ const PanelVariablesEjecucion = ({
             const iteraciones = capturaDe.iteraciones ?? [];
             const cicloActivo = iteraciones[iteraciones.length - 1];
 
+            if (capturaDe.evento === 'condicion') {
+                const evaluaciones = capturaDe.evaluaciones ?? [];
+                const evaluacion = evaluaciones[evaluaciones.length - 1];
+                filasGeneradas.push({
+                    paso: capturaDe.paso,
+                    linea: capturaDe.linea ?? 0,
+                    iteracion: cicloActivo
+                        ? String(cicloActivo.iteracion)
+                        : '—',
+                    control: describirControl(iteraciones),
+                    variable: 'Condición',
+                    anterior: '—',
+                    operacion:
+                        evaluacion?.expresion ?? instruccion,
+                    nuevo: evaluacion?.valor ?? '—',
+                });
+                return;
+            }
+
+            if (capturaDe.evento === 'salida') {
+                filasGeneradas.push({
+                    paso: capturaDe.paso,
+                    linea: capturaDe.linea ?? 0,
+                    iteracion: cicloActivo
+                        ? String(cicloActivo.iteracion)
+                        : '—',
+                    control: describirControl(iteraciones),
+                    variable: 'Salida',
+                    anterior: '—',
+                    operacion: instruccion,
+                    nuevo: capturaDe.salida ?? '—',
+                });
+                return;
+            }
+
             // 1. Asignaciones con <-
             const asignacion = instruccion.match(
                 /^([A-Za-zÀ-ÿ_][A-Za-zÀ-ÿ0-9_]*(?:\s*\[[^\]]+\])?)\s*<-\s*(.+)$/
@@ -531,11 +574,63 @@ const PanelVariablesEjecucion = ({
                         });
                     }
                 }
+                return;
             }
+
+            filasGeneradas.push({
+                paso: capturaDe.paso,
+                linea: capturaDe.linea ?? 0,
+                iteracion: cicloActivo
+                    ? String(cicloActivo.iteracion)
+                    : '—',
+                control: describirControl(iteraciones),
+                variable: 'Evento',
+                anterior: '—',
+                operacion: instruccion,
+                nuevo:
+                    capturaDe.evaluaciones?.[
+                        (capturaDe.evaluaciones?.length ?? 0) - 1
+                    ]?.valor ?? '—',
+            });
         });
 
         return filasGeneradas.slice(-MAX_FILAS);
     }, [cortado]);
+
+    useLayoutEffect(() => {
+        const contenedor =
+            tab === 'tabla'
+                ? mostrarHistorial
+                    ? tablaTrazaRef.current
+                    : null
+                : tab === 'escritorio'
+                  ? tablaEscritorioRef.current
+                  : null;
+        if (!contenedor || captura?.paso === undefined) return;
+
+        const selector =
+            tab === 'tabla'
+                ? `[data-paso-traza="${captura.paso}"]`
+                : `[data-paso-escritorio="${captura.paso}"]`;
+        const filasActivas = contenedor.querySelectorAll<HTMLElement>(selector);
+        const filaActiva = filasActivas[filasActivas.length - 1];
+        if (!filaActiva) return;
+
+        const diferencia =
+            filaActiva.getBoundingClientRect().bottom -
+            contenedor.getBoundingClientRect().bottom;
+        const maximo = contenedor.scrollHeight - contenedor.clientHeight;
+        contenedor.scrollTop = Math.max(
+            0,
+            Math.min(contenedor.scrollTop + diferencia, maximo)
+        );
+    }, [
+        captura?.paso,
+        filas.length,
+        filasEscritorio.length,
+        mostrarHistorial,
+        tab,
+    ]);
 
     // Si la traza se reinicia (nueva ejecución) regresamos al modo vivo
     useEffect(() => {
@@ -1141,6 +1236,7 @@ const PanelVariablesEjecucion = ({
 
                                 {mostrarHistorial && (
                                     <div
+                                        ref={tablaTrazaRef}
                                         style={{
                                             overflow: 'auto',
                                             flex: 1,
@@ -1382,6 +1478,11 @@ const PanelVariablesEjecucion = ({
                                                             return (
                                                                 <tr
                                                                     key={`${pasoActual}-${i}`}
+                                                                    data-paso-traza={
+                                                                        esSeleccionado
+                                                                            ? pasoActual
+                                                                            : undefined
+                                                                    }
                                                                     style={{
                                                                         backgroundColor:
                                                                             esSeleccionado
@@ -1762,9 +1863,9 @@ const PanelVariablesEjecucion = ({
                                     margin: 0,
                                 }}
                             >
-                                Cada fila muestra una asignación y los valores
-                                anteriores y nuevos. La traza completa sigue
-                                disponible en la pestaña Tabla.
+                                Cada fila corresponde a una asignación,
+                                condición, lectura o salida. La fila activa se
+                                sincroniza con el reproductor.
                             </p>
                         </div>
                         {filasEscritorio.length === 0 ? (
@@ -1774,6 +1875,7 @@ const PanelVariablesEjecucion = ({
                             </span>
                         ) : (
                             <div
+                                ref={tablaEscritorioRef}
                                 style={{
                                     overflow: 'auto',
                                     maxHeight: 220,
@@ -1825,6 +1927,18 @@ const PanelVariablesEjecucion = ({
                                         {filasEscritorio.map((fila, indice) => (
                                             <tr
                                                 key={`${fila.paso}-${fila.linea}-${indice}`}
+                                                data-paso-escritorio={
+                                                    captura?.paso === fila.paso
+                                                        ? fila.paso
+                                                        : undefined
+                                                }
+                                                style={{
+                                                    backgroundColor:
+                                                        captura?.paso ===
+                                                        fila.paso
+                                                            ? 'rgba(255,124,2,0.18)'
+                                                            : 'transparent',
+                                                }}
                                             >
                                                 <td style={celdaEscritorio}>
                                                     {fila.iteracion}
