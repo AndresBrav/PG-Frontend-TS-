@@ -3,6 +3,7 @@ import type {
     EstadisticasAdmin,
     EstudianteAdmin,
     GrupoAdmin,
+    ProgresoEjercicioAdmin,
 } from '../types/dominio';
 
 export const listarGruposAdmin = async (
@@ -30,6 +31,16 @@ export const listarEstudiantesAdmin = async (
 ): Promise<EstudianteAdmin[]> => {
     const { data } = await api.get<EstudianteAdmin[]>(
         '/admin/estudiantes',
+        configConToken(clave),
+    );
+    return data;
+};
+
+export const listarProgresoEjerciciosAdmin = async (
+    clave: string,
+): Promise<ProgresoEjercicioAdmin[]> => {
+    const { data } = await api.get<ProgresoEjercicioAdmin[]>(
+        '/admin/progreso-ejercicios',
         configConToken(clave),
     );
     return data;

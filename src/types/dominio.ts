@@ -83,6 +83,18 @@ export interface GrupoAdmin {
     pendientes: number;
 }
 
+export interface ProgresoEjercicioAdmin {
+    usuarioId: number;
+    usuario: string;
+    rol: Rol;
+    tipo: 'fijo' | 'ia';
+    modalidad: 'diagrama' | 'pseudocodigo' | null;
+    idEjercicio: number;
+    ejercicio: string;
+    enunciado: string | null;
+    resuelto: boolean;
+}
+
 // ===================== GRUPOS (profesor + estudiante) =====================
 
 export interface MetricasProgresoGrupo {

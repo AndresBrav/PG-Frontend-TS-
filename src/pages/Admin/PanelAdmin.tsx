@@ -7,6 +7,7 @@ import { UsuarioContext } from '../../Context/UsuarioContext';
 import {
     listarEstudiantesAdmin,
     listarGruposAdmin,
+    listarProgresoEjerciciosAdmin,
     obtenerEstadisticasAdmin,
 } from '../../api/adminApi';
 import { esErrorDeSesion, obtenerMensajeError } from '../../api/http';
@@ -15,6 +16,7 @@ import type {
     EstadisticasAdmin,
     EstudianteAdmin,
     GrupoAdmin,
+    ProgresoEjercicioAdmin,
 } from '../../types/dominio';
 import { formatearFechaHora, formatearNumero } from '../../utils/fechas';
 
@@ -42,6 +44,9 @@ const PanelAdmin = () => {
         useState<EstadisticasAdmin | null>(null);
     const [estudiantes, setEstudiantes] = useState<EstudianteAdmin[]>([]);
     const [grupos, setGrupos] = useState<GrupoAdmin[]>([]);
+    const [progresoEjercicios, setProgresoEjercicios] = useState<
+        ProgresoEjercicioAdmin[]
+    >([]);
     const [cargando, setCargando] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
@@ -65,16 +70,22 @@ const PanelAdmin = () => {
         setError(null);
 
         try {
-            const [datosEstadisticas, datosEstudiantes, datosGrupos] =
-                await Promise.all([
-                    obtenerEstadisticasAdmin(claveAcceso),
-                    listarEstudiantesAdmin(claveAcceso),
-                    listarGruposAdmin(claveAcceso),
-                ]);
+            const [
+                datosEstadisticas,
+                datosEstudiantes,
+                datosGrupos,
+                datosProgresoEjercicios,
+            ] = await Promise.all([
+                obtenerEstadisticasAdmin(claveAcceso),
+                listarEstudiantesAdmin(claveAcceso),
+                listarGruposAdmin(claveAcceso),
+                listarProgresoEjerciciosAdmin(claveAcceso),
+            ]);
 
             setEstadisticas(datosEstadisticas);
             setEstudiantes(datosEstudiantes);
             setGrupos(datosGrupos);
+            setProgresoEjercicios(datosProgresoEjercicios);
         } catch (errorDesconocido) {
             if (manejarErrorSesion(errorDesconocido)) return;
 
@@ -111,7 +122,7 @@ const PanelAdmin = () => {
                     </h1>
                     <p className="mt-3 max-w-2xl text-sm leading-relaxed text-gray-300 sm:text-base">
                         Revisa la información global de la plataforma y consulta
-                        el avance de los estudiantes.
+                        el avance de todos los usuarios.
                     </p>
                 </div>
 
@@ -147,7 +158,10 @@ const PanelAdmin = () => {
                 ) : (
                     <div className="mt-6">
                         {tab === 'resumen' && (
-                            <TabResumen estadisticas={estadisticas} />
+                            <TabResumen
+                                estadisticas={estadisticas}
+                                progresoEjercicios={progresoEjercicios}
+                            />
                         )}
 
                         {tab === 'estudiantes' && (
@@ -164,8 +178,10 @@ const PanelAdmin = () => {
 
 const TabResumen = ({
     estadisticas,
+    progresoEjercicios,
 }: {
     estadisticas: EstadisticasAdmin | null;
+    progresoEjercicios: ProgresoEjercicioAdmin[];
 }) => {
     if (!estadisticas) {
         return (
@@ -338,9 +354,96 @@ const TabResumen = ({
                     </p>
                 </section>
             </div>
+            <TablaProgresoEjercicios filas={progresoEjercicios} />
         </div>
     );
 };
+
+const TablaProgresoEjercicios = ({
+    filas,
+}: {
+    filas: ProgresoEjercicioAdmin[];
+}) => (
+    <section className="rounded-2xl border border-white/10 bg-white/5 p-5 shadow-lg sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+                <h2 className="text-xl font-bold text-white">
+                    Ejercicios por usuario
+                </h2>
+                <p className="mt-1 text-sm text-gray-400">
+                    Estado de los ejercicios fijos y generados con IA para
+                    todos los roles. Solo lectura.
+                </p>
+            </div>
+            <span className="rounded-full bg-purple-400/15 px-3 py-1 text-xs font-bold text-purple-300">
+                {formatearNumero(filas.length)} registros
+            </span>
+        </div>
+
+        {filas.length === 0 ? (
+            <p className="mt-6 rounded-xl border border-dashed border-white/15 px-4 py-8 text-center text-sm text-gray-400">
+                No hay registros de ejercicios para mostrar.
+            </p>
+        ) : (
+            <div className="mt-5 overflow-x-auto">
+                <table className="w-full min-w-[760px] border-separate border-spacing-y-2 text-left text-sm">
+                    <thead>
+                        <tr className="text-xs uppercase tracking-wider text-gray-400">
+                            <th className="px-3 py-2">Usuario</th>
+                            <th className="px-3 py-2">Rol</th>
+                            <th className="px-3 py-2">Tipo</th>
+                            <th className="px-3 py-2">Ejercicio / enunciado</th>
+                            <th className="px-3 py-2">Resuelto</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {filas.map((fila) => (
+                            <tr
+                                key={`${fila.usuarioId}-${fila.tipo}-${fila.idEjercicio}`}
+                                className="bg-[#181818]"
+                            >
+                                <td className="rounded-l-xl px-3 py-3 font-semibold text-white">
+                                    {fila.usuario}
+                                </td>
+                                <td className="px-3 py-3 capitalize text-gray-300">
+                                    {fila.rol}
+                                </td>
+                                <td className="px-3 py-3 text-gray-300">
+                                    {fila.tipo === 'fijo'
+                                        ? 'Fijo'
+                                        : `IA · ${
+                                              fila.modalidad === 'pseudocodigo'
+                                                  ? 'Pseudocódigo'
+                                                  : 'Diagrama'
+                                          }`}
+                                </td>
+                                <td className="max-w-[520px] whitespace-normal break-words px-3 py-3 text-gray-300">
+                                    {fila.tipo === 'ia' && (
+                                        <span className="mb-1 block text-xs font-semibold text-purple-300">
+                                            {fila.ejercicio}
+                                        </span>
+                                    )}
+                                    {fila.enunciado || fila.ejercicio}
+                                </td>
+                                <td className="rounded-r-xl px-3 py-3">
+                                    <span
+                                        className={`rounded-full px-2.5 py-1 text-xs font-bold ${
+                                            fila.resuelto
+                                                ? 'bg-emerald-400/15 text-emerald-300'
+                                                : 'bg-white/10 text-gray-400'
+                                        }`}
+                                    >
+                                        {fila.resuelto ? 'Sí' : 'No'}
+                                    </span>
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+        )}
+    </section>
+);
 
 const TablaEstudiantes = ({
     estudiantes,
