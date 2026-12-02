@@ -825,7 +825,7 @@ class Compilador {
               )
             : condicionPara;
         this.out.push(
-            `for (let ${ctrlVar} = ${ini}; ${condicionTrazada}; ) { ${vNombre} = ${ctrlVar}; ${contadorIteracion ? `${contadorIteracion}++; ` : ''}__paso();`
+            `for (let ${ctrlVar} = ${ini}; ${condicionTrazada}; ${ctrlVar} += ${pasoVar}) { ${vNombre} = ${ctrlVar}; ${contadorIteracion ? `${contadorIteracion}++; ` : ''}__paso();`
         );
         this.i++;
         this.recorrerHasta(['finpara'], {
@@ -839,9 +839,6 @@ class Compilador {
         if (contadorIteracion) {
             this.ciclosDebug.pop();
         }
-        this.out.push(
-            `${ctrlVar} += ${pasoVar}; if (${pasoVar} > 0 ? ${ctrlVar} <= ${limVar} : ${ctrlVar} >= ${limVar}) { ${vNombre} = ${ctrlVar}; }`
-        );
         this.out.push('}');
         this.out.push('}');
     }
