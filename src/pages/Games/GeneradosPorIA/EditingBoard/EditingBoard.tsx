@@ -688,15 +688,20 @@ const EditingBoard: React.FC = () => {
                 if (esCanceladoPorUsuario(result.error)) {
                     return;
                 }
+                const esAdvertenciaTipos = result.error.startsWith(
+                    'Advertencia de tipos'
+                );
                 setConsoleOutput((prev) => [
                     ...prev,
                     '[Sistema] Ejecucion finalizada.',
-                    `[Error] ${result.error}`,
+                    `${esAdvertenciaTipos ? '[Advertencia]' : '[Error]'} ${result.error}`,
                 ]);
                 Swal.fire({
-                    title: 'Error en la ejecucion',
+                    title: esAdvertenciaTipos
+                        ? 'Advertencia de tipos'
+                        : 'Error en la ejecucion',
                     text: result.error,
-                    icon: 'error',
+                    icon: esAdvertenciaTipos ? 'warning' : 'error',
                     confirmButtonText: 'Cerrar',
                     confirmButtonColor: '#FF7C02',
                 });

@@ -6,7 +6,12 @@
  * new Function(). También define ejecutarPseudo() (compilar sin ejecutar)
  * y el listado de nombres reservados del runtime.
  */
-import { Expresion, TIPOS_PSEINT } from './expresion';
+import {
+    esTipoAsignable,
+    Expresion,
+    inferirTipoExpresion,
+    TIPOS_PSEINT,
+} from './expresion';
 import { normVar, preprocesar } from './tokenizador';
 import type { Linea, Token } from './tipos';
 
@@ -474,7 +479,7 @@ class Compilador {
                 }
                 const tipoSeg = this.tipos.get(nombre) ?? '';
                 this.out.push(
-                    `__arrSet(${nombre}, '${nombre}', await __leer(${JSON.stringify(nombre)}, ${JSON.stringify(tipoSeg)}), ${linea.numero}, ${indices.join(', ')});`
+                    `__arrSet(${nombre}, '${nombre}', await __leer(${JSON.stringify(nombre)}, ${JSON.stringify(tipoSeg)}, ${linea.numero}), ${linea.numero}, ${indices.join(', ')});`
                 );
             } else {
                 if (seg.length !== 1 || seg[0].tipo !== 'word') {
@@ -489,7 +494,7 @@ class Compilador {
                 const tipoSeg = this.tipos.get(nombre) ?? '';
                 this.declararVariable(nombre);
                 this.out.push(
-                    `${nombre} = await __leer(${JSON.stringify(nombre)}, ${JSON.stringify(tipoSeg)});`
+                    `${nombre} = await __leer(${JSON.stringify(nombre)}, ${JSON.stringify(tipoSeg)}, ${linea.numero});`
                 );
             }
         }
@@ -572,6 +577,12 @@ class Compilador {
                 `no se esperaba '${expCond.actual()?.val}' en la condición del Si.`
             );
         }
+        this.validarTipoExpresion(
+            linea,
+            condToks,
+            'logico',
+            'la condición del Si'
+        );
         const extra = linea.toks[idxEntonces + 1];
         if (extra) {
             this.errorSintaxis(
@@ -645,6 +656,12 @@ class Compilador {
                 `no se esperaba '${expCond.actual()?.val}' en la condición del Mientras.`
             );
         }
+        this.validarTipoExpresion(
+            linea,
+            condToks,
+            'logico',
+            'la condición del Mientras'
+        );
         const contadorIteracion = this.debug
             ? `__debugIter${this.contador++}`
             : null;
@@ -795,15 +812,55 @@ class Compilador {
                 `no se esperaba '${sobranteHacer.val}' después de 'Hacer' en el Para (las instrucciones van en las líneas siguientes).`
             );
         }
+        const indiceHacerResto = resto.findIndex(
+            (token) => token.tipo === 'word' && normVar(token.val) === 'hacer'
+        );
+        const indiceConPaso = resto.findIndex(
+            (token) => token.tipo === 'word' && normVar(token.val) === 'con'
+        );
+        const tipoInicio = this.validarTipoExpresion(
+            linea,
+            iniToks,
+            'numerico',
+            'el valor inicial del Para'
+        );
+        const tipoFin = this.validarTipoExpresion(
+            linea,
+            resto.slice(0, indiceConPaso === -1 ? indiceHacerResto : indiceConPaso),
+            'numerico',
+            'el límite del Para'
+        );
+        let tipoPaso: ReturnType<typeof inferirTipoExpresion> = 'entero';
+        if (indiceConPaso !== -1) {
+            tipoPaso = this.validarTipoExpresion(
+                linea,
+                resto.slice(indiceConPaso + 2, indiceHacerResto),
+                'numerico',
+                "el valor de 'Con Paso'"
+            );
+        }
+        const tipoVariable = this.tipos.get(vNombre);
+        if (
+            tipoVariable &&
+            ![tipoInicio, tipoFin, tipoPaso].every((tipo) =>
+                esTipoAsignable(tipoVariable, tipo)
+            )
+        ) {
+            this.errorTipo(
+                linea,
+                `los valores del Para deben ser compatibles con la variable "${vNombre}" declarada como ${nombreTipo(tipoVariable)}.`
+            );
+        }
         const pasoVar = `__pi${this.contador++}`;
         const limVar = `__lim${this.contador++}`;
         const ctrlVar = `__ctrl${this.contador++}`;
         const contadorIteracion = this.debug
             ? `__debugIter${this.contador++}`
             : null;
+        const tipoControl = tipoVariable ?? 'numerico';
         this.declararVariable(vNombre);
         this.out.push(
-            `{ const ${pasoVar} = ${pasoVal}; const ${limVar} = ${fin};${contadorIteracion ? ` let ${contadorIteracion} = 0;` : ''}`
+            `{ const ${pasoVar} = __validarAsignacion(${JSON.stringify(vNombre)}, ${JSON.stringify(tipoControl)}, ${pasoVal}, ${linea.numero}); const ${limVar} = __validarAsignacion(${JSON.stringify(vNombre)}, ${JSON.stringify(tipoControl)}, ${fin}, ${linea.numero});${contadorIteracion ? ` let ${contadorIteracion} = 0;` : ''}`
         );
         if (contadorIteracion) {
             this.ciclosDebug.push({
@@ -825,7 +882,7 @@ class Compilador {
               )
             : condicionPara;
         this.out.push(
-            `for (let ${ctrlVar} = ${ini}; ${condicionTrazada}; ${ctrlVar} += ${pasoVar}) { ${vNombre} = ${ctrlVar}; ${contadorIteracion ? `${contadorIteracion}++; ` : ''}__paso();`
+            `for (let ${ctrlVar} = __validarAsignacion(${JSON.stringify(vNombre)}, ${JSON.stringify(tipoControl)}, ${ini}, ${linea.numero}); ${condicionTrazada}; ${ctrlVar} += ${pasoVar}) { ${vNombre} = __validarAsignacion(${JSON.stringify(vNombre)}, ${JSON.stringify(tipoControl)}, ${ctrlVar}, ${linea.numero}); ${contadorIteracion ? `${contadorIteracion}++; ` : ''}__paso();`
         );
         this.i++;
         this.recorrerHasta(['finpara'], {
@@ -899,6 +956,12 @@ class Compilador {
                     `no se esperaba '${expCond.actual()?.val}' en la condición del Repetir.`
                 );
             }
+            this.validarTipoExpresion(
+                lineaHasta,
+                condToks,
+                'logico',
+                'la condición del Repetir'
+            );
             cond = this.codigoCondicion(
                 cond,
                 lineaHasta,
@@ -1454,18 +1517,73 @@ class Compilador {
                 `no se esperaba '${expAsg.actual()?.val}' en la asignación.`
             );
         }
+        const tipoExpresion = this.analizarTipoExpresion(linea, exprToks);
         const dest = this.analizarDestino(
             linea.toks.slice(0, opIdx),
             linea
         );
+        const tipoDestino = this.tipos.get(dest.nombre);
+        if (
+            tipoDestino &&
+            !esTipoAsignable(tipoDestino, tipoExpresion)
+        ) {
+            this.errorTipo(
+                linea,
+                `no se puede asignar un valor de tipo ${nombreTipo(tipoExpresion)} a "${dest.nombre}", declarado como ${nombreTipo(tipoDestino)}.`
+            );
+        }
+        const valorAsignado = tipoDestino
+            ? `__validarAsignacion(${JSON.stringify(dest.nombre)}, ${JSON.stringify(tipoDestino)}, ${expr}, ${linea.numero})`
+            : expr;
         if (dest.esArreglo && dest.indices) {
             this.out.push(
-                `__arrSet(${dest.nombre}, '${dest.nombre}', ${expr}, ${linea.numero}, ${dest.indices.join(', ')});`);
+                `__arrSet(${dest.nombre}, '${dest.nombre}', ${valorAsignado}, ${linea.numero}, ${dest.indices.join(', ')});`);
         } else {
             this.declararVariable(dest.nombre);
-            this.out.push(`${dest.nombre} = ${expr};`);
+            this.out.push(`${dest.nombre} = ${valorAsignado};`);
         }
         this.i++;
+    }
+
+    private errorTipo(linea: Linea, mensaje: string): never {
+        throw new Error(
+            `Advertencia de tipos en la línea ${linea.numero}: ${mensaje}`
+        );
+    }
+
+    private analizarTipoExpresion(
+        linea: Linea,
+        tokens: Token[]
+    ): ReturnType<typeof inferirTipoExpresion> {
+        try {
+            return inferirTipoExpresion(tokens, this.tipos);
+        } catch (error) {
+            this.errorTipo(
+                linea,
+                error instanceof Error ? error.message : String(error)
+            );
+        }
+    }
+
+    private validarTipoExpresion(
+        linea: Linea,
+        tokens: Token[],
+        esperado: 'logico' | 'numerico',
+        contexto: string
+    ): ReturnType<typeof inferirTipoExpresion> {
+        const tipo = this.analizarTipoExpresion(linea, tokens);
+        if (tipo === 'desconocido') return tipo;
+        const compatible =
+            esperado === 'logico'
+                ? tipo === 'logico'
+                : ['entero', 'real', 'numerico'].includes(tipo);
+        if (!compatible) {
+            this.errorTipo(
+                linea,
+                `${contexto} debe ser de tipo ${nombreTipo(esperado)}, pero es ${nombreTipo(tipo)}.`
+            );
+        }
+        return tipo;
     }
 
     /**
@@ -1551,6 +1669,18 @@ class Compilador {
             `Error de sintaxis en la línea ${linea.numero}. No pude reconocer la instrucción.`
         );
     }
+}
+
+function nombreTipo(tipo: string): string {
+    const nombres: Record<string, string> = {
+        entero: 'Entero',
+        real: 'Real',
+        numerico: 'Numerico',
+        caracter: 'Caracter',
+        cadena: 'Cadena',
+        logico: 'Logico',
+    };
+    return nombres[tipo] ?? tipo;
 }
 
 export function ejecutarPseudo(codigo: string, debug = false): string {

@@ -163,6 +163,52 @@ export async function ejecutarPseudocodigo(
         }
         return valor;
     };
+    const __validarAsignacion = (nombre, tipo, valor, numLinea) => {
+        let valido = true;
+        if (tipo === 'entero') {
+            valido = typeof valor === 'number' && Number.isInteger(valor);
+        } else if (tipo === 'real' || tipo === 'numerico') {
+            valido = typeof valor === 'number' && Number.isFinite(valor);
+        } else if (tipo === 'caracter' || tipo === 'cadena') {
+            valido = typeof valor === 'string';
+        } else if (tipo === 'logico') {
+            valido = typeof valor === 'boolean';
+        }
+        if (!valido) {
+            const recibido =
+                typeof valor === 'number'
+                    ? Number.isInteger(valor)
+                        ? 'Entero'
+                        : 'Real'
+                    : typeof valor === 'boolean'
+                      ? 'Logico'
+                      : typeof valor === 'string'
+                        ? 'Cadena'
+                        : 'desconocido';
+            const esperado =
+                tipo === 'caracter' || tipo === 'cadena'
+                    ? 'Cadena'
+                    : tipo === 'logico'
+                      ? 'Logico'
+                      : tipo === 'numerico'
+                        ? 'Numerico'
+                        : tipo === 'entero'
+                          ? 'Entero'
+                          : 'Real';
+            throw new Error(
+                'Advertencia de tipos en la línea ' +
+                    numLinea +
+                    ': "' +
+                    nombre +
+                    '" espera ' +
+                    esperado +
+                    ', pero recibió ' +
+                    recibido +
+                    '.'
+            );
+        }
+        return valor;
+    };
     const __limpiarPantalla = () => {
         salida.length = 0;
         callbacks.imprimir('[Pantalla limpiada]');
@@ -241,13 +287,13 @@ export async function ejecutarPseudocodigo(
         return Boolean(valor);
     };
     const __ultimoMensaje = { valor: '' };
-    const __leer = async (nombre, tipo) => {
+    const __leer = async (nombre, tipo, numLinea) => {
         const valor = await callbacks.pedirEntrada(
             nombre,
             tipo,
             __ultimoMensaje.valor
         );
-        return convertir(valor, tipo);
+        return convertir(valor, tipo, nombre, numLinea);
     };
     const __escribir = (...args) => {
         const texto = args
@@ -291,30 +337,49 @@ ${fuente}
 
 /**
  * Convierte el texto ingresado por el usuario al tipo PSeInt declarado
- * (entero, real, logico, cadena/caracter). Acepta coma decimal; si no
- * puede convertir, devuelve el texto tal cual (comportamiento PSeInt).
+ * (entero, real, logico, cadena/caracter). Valida las entradas tipadas
+ * y acepta coma decimal en valores numericos.
  */
-function convertir(valor: unknown, tipo: string): unknown {
-    const v = String(valor ?? '');
+function convertir(
+    valor: unknown,
+    tipo: string,
+    nombre = 'variable',
+    numLinea?: number
+): unknown {
+    const v = String(valor ?? '').trim();
+    const numero = v.replace(',', '.');
+    const esNumeroValido = /^[+-]?\d+(?:\.\d*)?(?:e[+-]?\d+)?$/i.test(numero);
+    const errorTipo = (esperado: string): never => {
+        throw new Error(
+            `Advertencia de tipos${numLinea ? ` en la línea ${numLinea}` : ''}: el valor "${v}" leído para "${nombre}" no es válido para ${esperado}.`
+        );
+    };
     if (tipo === 'entero') {
-        const n = parseInt(v.replace(',', '.'), 10);
-        return Number.isNaN(n) ? v : n;
+        if (!/^[+-]?\d+$/.test(v)) return errorTipo('Entero');
+        return Number(v);
     }
-    if (tipo === 'real') {
-        const n = parseFloat(v.replace(',', '.'));
-        return Number.isNaN(n) ? v : n;
+    if (tipo === 'real' || tipo === 'numerico') {
+        if (!esNumeroValido) return errorTipo(tipo === 'real' ? 'Real' : 'Numerico');
+        const n = Number(numero);
+        if (!Number.isFinite(n)) return errorTipo(tipo === 'real' ? 'Real' : 'Numerico');
+        return n;
     }
     if (tipo === 'logico' || tipo === 'bool' || tipo === 'boolean') {
-        return /^(s|si|verdadero|true|v|1)$/i.test(v.trim());
+        if (/^(s|si|verdadero|true|v|1)$/i.test(v)) return true;
+        if (/^(n|no|falso|false|f|0)$/i.test(v)) return false;
+        return errorTipo('Logico');
     }
     if (tipo === 'cadena' || tipo === 'texto' || tipo === 'caracter') {
-        return v;
+        return String(valor ?? '');
     }
     if (/^(verdadero|falso|true|false)$/i.test(v.trim())) {
         return /^(verdadero|true)$/i.test(v.trim());
     }
-    const flexible = parseFloat(v.replace(',', '.'));
-    return Number.isNaN(flexible) ? v : flexible;
+    if (esNumeroValido) {
+        const flexible = Number(numero);
+        return Number.isFinite(flexible) ? flexible : v;
+    }
+    return String(valor ?? '');
 }
 
 export default ejecutarPseudocodigo;

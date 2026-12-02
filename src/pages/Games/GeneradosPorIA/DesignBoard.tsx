@@ -509,6 +509,9 @@ function DesignBoard() {
                     flowEditorRef.current?.setNodeHighlight(null, null);
                     return;
                 }
+                const esAdvertenciaTipos = result.error.startsWith(
+                    'Advertencia de tipos'
+                );
                 flowEditorRef.current?.setNodeHighlight(
                     null,
                     nodoDeError(result.error)
@@ -516,8 +519,17 @@ function DesignBoard() {
                 setSalidaConsola((prev) => [
                     ...prev,
                     '[Sistema] Ejecucion finalizada.',
-                    `[Error] ${result.error}`,
+                    `${esAdvertenciaTipos ? '[Advertencia]' : '[Error]'} ${result.error}`,
                 ]);
+                await Swal.fire({
+                    title: esAdvertenciaTipos
+                        ? 'Advertencia de tipos'
+                        : 'Error en la ejecucion',
+                    text: result.error,
+                    icon: esAdvertenciaTipos ? 'warning' : 'error',
+                    confirmButtonText: 'Cerrar',
+                    confirmButtonColor: '#FF7C02',
+                });
                 return;
             }
 

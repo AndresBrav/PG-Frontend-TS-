@@ -476,6 +476,385 @@ class Expresion {
     }
 }
 
+export type TipoAnalizado =
+    | 'entero'
+    | 'real'
+    | 'numerico'
+    | 'caracter'
+    | 'cadena'
+    | 'logico'
+    | 'desconocido';
+
+/**
+ * Infiere el tipo de una expresión ya tokenizada. Los nombres de variables
+ * que todavía no tienen tipo se conservan como desconocidos para validarlos
+ * en ejecución cuando sea posible.
+ */
+export function inferirTipoExpresion(
+    toks: Token[],
+    tipos: ReadonlyMap<string, string>
+): TipoAnalizado {
+    return new AnalizadorTipos(toks, tipos).analizar();
+}
+
+export function esTipoAsignable(
+    destino: string,
+    origen: TipoAnalizado
+): boolean {
+    if (origen === 'desconocido') return true;
+    if (destino === 'entero') return origen === 'entero';
+    if (destino === 'real' || destino === 'numerico') {
+        return esTipoNumerico(origen);
+    }
+    if (destino === 'caracter' || destino === 'cadena') {
+        return origen === 'caracter' || origen === 'cadena';
+    }
+    return destino === origen;
+}
+
+class AnalizadorTipos {
+    private pos = 0;
+
+    constructor(
+        private readonly toks: Token[],
+        private readonly tipos: ReadonlyMap<string, string>
+    ) {}
+
+    analizar(): TipoAnalizado {
+        const tipo = this.logicaO();
+        return this.pos === this.toks.length ? tipo : 'desconocido';
+    }
+
+    private logicaO(): TipoAnalizado {
+        let tipo = this.logicaY();
+        while (this.esPalabra('o')) {
+            this.pos++;
+            const derecho = this.logicaY();
+            this.validarLogicos(tipo, derecho, 'O');
+            tipo = 'logico';
+        }
+        return tipo;
+    }
+
+    private logicaY(): TipoAnalizado {
+        let tipo = this.comparacion();
+        while (this.esPalabra('y')) {
+            this.pos++;
+            const derecho = this.comparacion();
+            this.validarLogicos(tipo, derecho, 'Y');
+            tipo = 'logico';
+        }
+        return tipo;
+    }
+
+    private comparacion(): TipoAnalizado {
+        let tipo = this.suma();
+        while (
+            this.actual()?.tipo === 'punt' &&
+            ['<', '>', '<=', '>=', '<>', '=', '=='].includes(
+                this.actual()?.val ?? ''
+            )
+        ) {
+            const operador = this.actual()?.val ?? '';
+            this.pos++;
+            const derecho = this.suma();
+            this.validarComparables(tipo, derecho, operador);
+            tipo = 'logico';
+        }
+        return tipo;
+    }
+
+    private suma(): TipoAnalizado {
+        let tipo = this.termino();
+        while (
+            this.actual()?.tipo === 'punt' &&
+            ['+', '-'].includes(this.actual()?.val ?? '')
+        ) {
+            const operador = this.actual()?.val ?? '';
+            this.pos++;
+            const derecho = this.termino();
+            if (
+                operador === '+' &&
+                esTipoTexto(tipo) &&
+                esTipoTexto(derecho)
+            ) {
+                tipo = 'cadena';
+                continue;
+            }
+            this.validarNumericos(tipo, derecho, operador);
+            tipo = combinarTiposNumericos(tipo, derecho);
+        }
+        return tipo;
+    }
+
+    private termino(): TipoAnalizado {
+        let tipo = this.potencia();
+        while (this.actual()) {
+            const token = this.actual();
+            const palabra = token?.tipo === 'word' ? normVar(token.val) : '';
+            const operador =
+                token?.tipo === 'punt' &&
+                ['*', '/', '%'].includes(token.val)
+                    ? token.val
+                    : palabra === 'mod' || palabra === 'div'
+                      ? palabra
+                      : '';
+            if (!operador) break;
+            this.pos++;
+            const derecho = this.potencia();
+            this.validarNumericos(tipo, derecho, operador.toUpperCase());
+            if (operador === '/') {
+                tipo = 'real';
+            } else if (operador === 'div') {
+                tipo = 'entero';
+            } else {
+                tipo = combinarTiposNumericos(tipo, derecho);
+            }
+        }
+        return tipo;
+    }
+
+    private potencia(): TipoAnalizado {
+        let tipo = this.unario();
+        if (this.actual()?.val === '^') {
+            this.pos++;
+            const derecho = this.potencia();
+            this.validarNumericos(tipo, derecho, '^');
+            tipo = 'real';
+        }
+        return tipo;
+    }
+
+    private unario(): TipoAnalizado {
+        const token = this.actual();
+        if (token?.tipo === 'word' && normVar(token.val) === 'no') {
+            this.pos++;
+            const tipo = this.unario();
+            this.validarLogicos(tipo, 'logico', 'NO');
+            return 'logico';
+        }
+        if (token?.tipo === 'punt' && (token.val === '-' || token.val === '+')) {
+            this.pos++;
+            const tipo = this.unario();
+            this.validarNumericos(tipo, 'entero', token.val);
+            return tipo;
+        }
+        return this.primario();
+    }
+
+    private primario(): TipoAnalizado {
+        const token = this.actual();
+        if (!token) return 'desconocido';
+
+        if (token.tipo === 'num') {
+            this.pos++;
+            return token.val.includes('.') ? 'real' : 'entero';
+        }
+        if (token.tipo === 'str') {
+            this.pos++;
+            return 'cadena';
+        }
+        if (token.tipo === 'punt' && token.val === '(') {
+            this.pos++;
+            const tipo = this.logicaO();
+            if (this.actual()?.val !== ')') {
+                return 'desconocido';
+            }
+            this.pos++;
+            return tipo;
+        }
+        if (token.tipo !== 'word') return 'desconocido';
+
+        const nombre = normVar(token.val);
+        this.pos++;
+        if (nombre === 'verdadero' || nombre === 'falso') return 'logico';
+        if (nombre === 'pi') return 'real';
+
+        if (this.actual()?.val === '(') {
+            this.pos++;
+            const argumentos: TipoAnalizado[] = [];
+            while (this.actual() && this.actual()?.val !== ')') {
+                argumentos.push(this.logicaO());
+                if (this.actual()?.val === ',') {
+                    this.pos++;
+                } else if (this.actual()?.val !== ')') {
+                    return 'desconocido';
+                }
+            }
+            if (this.actual()?.val !== ')') return 'desconocido';
+            this.pos++;
+            return this.tipoFuncion(nombre, argumentos);
+        }
+
+        if (this.actual()?.val === '[') {
+            this.pos++;
+            while (this.actual() && this.actual()?.val !== ']') {
+                this.logicaO();
+                if (this.actual()?.val === ',') {
+                    this.pos++;
+                } else if (this.actual()?.val !== ']') {
+                    return 'desconocido';
+                }
+            }
+            if (this.actual()?.val !== ']') return 'desconocido';
+            this.pos++;
+        }
+        return tipoConocido(this.tipos.get(nombre));
+    }
+
+    private tipoFuncion(
+        nombre: string,
+        argumentos: TipoAnalizado[]
+    ): TipoAnalizado {
+        if (['raiz', 'rc', 'potencia', 'sen', 'cos', 'tan', 'log', 'exp'].includes(nombre)) {
+            for (const tipo of argumentos) {
+                this.validarNumericos(tipo, 'entero', nombre);
+            }
+            return 'real';
+        }
+        if (nombre === 'abs') {
+            const tipo = argumentos[0] ?? 'desconocido';
+            this.validarNumericos(tipo, 'entero', nombre);
+            return tipo;
+        }
+        if (['azar', 'aleatorio', 'redondear', 'truncar', 'buscar', 'longitud'].includes(nombre)) {
+            return 'entero';
+        }
+        if (nombre === 'esnumero') return 'logico';
+        if (
+            [
+                'mayusculas',
+                'minusculas',
+                'concatenar',
+                'subcadena',
+                'convertiratexto',
+                'recortar',
+                'remplazar',
+                'reemplazar',
+            ].includes(nombre)
+        ) {
+            return 'cadena';
+        }
+        if (nombre === 'convertiranumero') return 'real';
+        return 'desconocido';
+    }
+
+    private validarNumericos(
+        izquierdo: TipoAnalizado,
+        derecho: TipoAnalizado,
+        operador: string
+    ): void {
+        if (izquierdo === 'desconocido' || derecho === 'desconocido') return;
+        if (
+            !esTipoNumerico(izquierdo) ||
+            !esTipoNumerico(derecho)
+        ) {
+            throw new Error(
+                `el operador '${operador}' requiere valores numéricos; recibió ${nombreTipo(izquierdo)} y ${nombreTipo(derecho)}.`
+            );
+        }
+    }
+
+    private validarLogicos(
+        izquierdo: TipoAnalizado,
+        derecho: TipoAnalizado,
+        operador: string
+    ): void {
+        if (izquierdo === 'desconocido' || derecho === 'desconocido') return;
+        if (
+            izquierdo !== 'logico' ||
+            derecho !== 'logico'
+        ) {
+            throw new Error(
+                `el operador '${operador}' requiere valores Logicos; recibió ${nombreTipo(izquierdo)} y ${nombreTipo(derecho)}.`
+            );
+        }
+    }
+
+    private validarComparables(
+        izquierdo: TipoAnalizado,
+        derecho: TipoAnalizado,
+        operador: string
+    ): void {
+        if (izquierdo === 'desconocido' || derecho === 'desconocido') return;
+        if (
+            (esTipoNumerico(izquierdo) && esTipoNumerico(derecho)) ||
+            (esTipoTexto(izquierdo) && esTipoTexto(derecho)) ||
+            (izquierdo === 'logico' &&
+                derecho === 'logico' &&
+                ['=', '==', '<>'].includes(operador))
+        ) {
+            return;
+        }
+        throw new Error(
+            `no se pueden comparar valores ${nombreTipo(izquierdo)} y ${nombreTipo(derecho)}.`
+        );
+    }
+
+    private actual(): Token | undefined {
+        return this.toks[this.pos];
+    }
+
+    private esPalabra(palabra: string): boolean {
+        const token = this.actual();
+        return (
+            token?.tipo === 'word' && normVar(token.val) === palabra
+        );
+    }
+}
+
+function tipoConocido(tipo?: string): TipoAnalizado {
+    if (
+        tipo === 'entero' ||
+        tipo === 'real' ||
+        tipo === 'numerico' ||
+        tipo === 'caracter' ||
+        tipo === 'cadena' ||
+        tipo === 'logico'
+    ) {
+        return tipo;
+    }
+    return 'desconocido';
+}
+
+function esTipoNumerico(tipo: TipoAnalizado): boolean {
+    return tipo === 'entero' || tipo === 'real' || tipo === 'numerico';
+}
+
+function esTipoTexto(tipo: TipoAnalizado): boolean {
+    return tipo === 'caracter' || tipo === 'cadena';
+}
+
+function combinarTiposNumericos(
+    izquierdo: TipoAnalizado,
+    derecho: TipoAnalizado
+): TipoAnalizado {
+    if (
+        izquierdo === 'desconocido' ||
+        derecho === 'desconocido' ||
+        !esTipoNumerico(izquierdo) ||
+        !esTipoNumerico(derecho)
+    ) {
+        return 'desconocido';
+    }
+    if (izquierdo === 'numerico' || derecho === 'numerico') return 'numerico';
+    if (izquierdo === 'real' || derecho === 'real') return 'real';
+    return 'entero';
+}
+
+function nombreTipo(tipo: TipoAnalizado): string {
+    const nombres: Record<TipoAnalizado, string> = {
+        entero: 'Entero',
+        real: 'Real',
+        numerico: 'Numerico',
+        caracter: 'Caracter',
+        cadena: 'Cadena',
+        logico: 'Logico',
+        desconocido: 'desconocido',
+    };
+    return nombres[tipo];
+}
+
 /** Tipos de datos válidos en PSeInt para 'Definir ... Como ...'. */
 export const TIPOS_PSEINT = new Set([
     'entero',
