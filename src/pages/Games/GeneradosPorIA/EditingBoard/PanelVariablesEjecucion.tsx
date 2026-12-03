@@ -2248,12 +2248,20 @@ const PanelVariablesEjecucion = ({
                                 pasos)
                             </h2>
                             <div className="informe-ejecucion-tabla-contenedor">
-                                <table>
+                                <table className="informe-ejecucion-tabla-traza">
                                     <thead>
                                         <tr>
-                                            <th>paso</th>
-                                            {eventoVisible && <th>Evento</th>}
-                                            <th>línea</th>
+                                            <th style={{ color: '#888' }}>
+                                                paso
+                                            </th>
+                                            {eventoVisible && (
+                                                <th style={{ color: '#888' }}>
+                                                    Evento
+                                                </th>
+                                            )}
+                                            <th style={{ color: '#888' }}>
+                                                línea
+                                            </th>
                                             {variablesInforme
                                                 .filter(
                                                     (nombre) =>
@@ -2262,7 +2270,16 @@ const PanelVariablesEjecucion = ({
                                                         )
                                                 )
                                                 .map((nombre) => (
-                                                    <th key={nombre}>
+                                                    <th
+                                                        key={nombre}
+                                                        style={{
+                                                            color: colorDe(
+                                                                variablesInforme.indexOf(
+                                                                    nombre
+                                                                )
+                                                            ),
+                                                        }}
+                                                    >
                                                         {nombre}
                                                     </th>
                                                 ))}
@@ -2273,8 +2290,16 @@ const PanelVariablesEjecucion = ({
                                                             `variable:${nombre}`
                                                         )
                                                 )
-                                                .map((nombre) => (
-                                                    <th key={nombre}>
+                                                .map((nombre, indice) => (
+                                                    <th
+                                                        key={nombre}
+                                                        style={{
+                                                            color: colorDe(
+                                                                variablesInforme.length +
+                                                                    indice
+                                                            ),
+                                                        }}
+                                                    >
                                                         {nombre}
                                                     </th>
                                                 ))}
@@ -2288,11 +2313,22 @@ const PanelVariablesEjecucion = ({
                                                 .map((nombre) => (
                                                     <th
                                                         key={`evaluacion:${nombre}`}
+                                                        style={{
+                                                            color: '#94A3B8',
+                                                        }}
                                                     >
                                                         {nombre}
                                                     </th>
                                                 ))}
-                                            {salidaVisible && <th>Salida</th>}
+                                            {salidaVisible && (
+                                                <th
+                                                    style={{
+                                                        color: '#94A3B8',
+                                                    }}
+                                                >
+                                                    Salida
+                                                </th>
+                                            )}
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -2333,16 +2369,63 @@ const PanelVariablesEjecucion = ({
                                                 return (
                                                     <tr
                                                         key={`${capturaDe.paso}-${indice}`}
+                                                        style={{
+                                                            backgroundColor:
+                                                                captura?.paso ===
+                                                                capturaDe.paso
+                                                                    ? 'rgba(255,124,2,0.14)'
+                                                                    : indice %
+                                                                                2 ===
+                                                                            0
+                                                                      ? 'transparent'
+                                                                      : 'rgba(255,255,255,0.02)',
+                                                        }}
                                                     >
-                                                        <td>{capturaDe.paso}</td>
+                                                        <td
+                                                            style={{
+                                                                color:
+                                                                    captura?.paso ===
+                                                                    capturaDe.paso
+                                                                        ? '#FF9D3D'
+                                                                        : '#777',
+                                                                fontWeight:
+                                                                    captura?.paso ===
+                                                                    capturaDe.paso
+                                                                        ? 700
+                                                                        : 400,
+                                                            }}
+                                                        >
+                                                            {capturaDe.paso}
+                                                        </td>
                                                         {eventoVisible && (
-                                                            <td>
+                                                            <td
+                                                                style={{
+                                                                    color:
+                                                                        capturaDe.evento ===
+                                                                        'condicion'
+                                                                            ? '#FBBF24'
+                                                                            : capturaDe.evento ===
+                                                                                'salida'
+                                                                              ? '#4ADE80'
+                                                                              : '#94A3B8',
+                                                                }}
+                                                            >
                                                                 {etiquetaEvento(
                                                                     capturaDe
                                                                 )}
                                                             </td>
                                                         )}
-                                                        <td>
+                                                        <td
+                                                            style={{
+                                                                color:
+                                                                    captura?.paso ===
+                                                                    capturaDe.paso
+                                                                        ? '#FBBF24'
+                                                                        : '#94A3B8',
+                                                                fontFamily:
+                                                                    'var(--mono)',
+                                                            }}
+                                                        >
                                                             {capturaDe.linea
                                                                 ? `L${capturaDe.linea}`
                                                                 : '—'}
@@ -2380,12 +2463,20 @@ const PanelVariablesEjecucion = ({
                                                                             nombre
                                                                         }
                                                                     >
-                                                                        {variable
-                                                                            ? valorVariableVisible(
-                                                                                  capturaDe,
-                                                                                  variable
-                                                                              )
-                                                                            : '—'}
+                                                                        <span
+                                                                            className={
+                                                                                variable
+                                                                                    ? 'informe-ejecucion-valor-variable'
+                                                                                    : 'informe-ejecucion-valor-vacio'
+                                                                            }
+                                                                        >
+                                                                            {variable
+                                                                                ? valorVariableVisible(
+                                                                                      capturaDe,
+                                                                                      variable
+                                                                                  )
+                                                                                : '—'}
+                                                                        </span>
                                                                         {accesosVariable.map(
                                                                             (
                                                                                 acceso
@@ -2394,7 +2485,8 @@ const PanelVariablesEjecucion = ({
                                                                                     className="informe-ejecucion-acceso-arreglo"
                                                                                     key={`${acceso.celdaConcreta}-${acceso.expresion}`}
                                                                                 >
-                                                                                    ↳{' '}
+                                                                                    <span>
+                                                                                        ↳{' '}
                                                                                     {
                                                                                         acceso.expresion
                                                                                     }
@@ -2405,6 +2497,7 @@ const PanelVariablesEjecucion = ({
                                                                                             '$1'
                                                                                         )}]`}
                                                                                     :{' '}
+                                                                                    </span>
                                                                                     <strong>
                                                                                         {
                                                                                             acceso.valorCelda
@@ -2446,12 +2539,28 @@ const PanelVariablesEjecucion = ({
                                                                             nombre
                                                                         }
                                                                     >
-                                                                        {acceso?.valorCelda ??
-                                                                            '—'}
-                                                                        {acceso &&
-                                                                        indiceAcceso
-                                                                            ? `[${indiceAcceso}]`
-                                                                            : ''}
+                                                                            {acceso ? (
+                                                                                <span className="informe-ejecucion-valor-acceso">
+                                                                                    <strong>
+                                                                                        {
+                                                                                            acceso.valorCelda
+                                                                                        }
+                                                                                    </strong>
+                                                                                    {indiceAcceso && (
+                                                                                        <span>
+                                                                                            [
+                                                                                            {
+                                                                                                indiceAcceso
+                                                                                            }
+                                                                                            ]
+                                                                                        </span>
+                                                                                    )}
+                                                                                </span>
+                                                                            ) : (
+                                                                                <span className="informe-ejecucion-valor-vacio">
+                                                                                    —
+                                                                                </span>
+                                                                            )}
                                                                     </td>
                                                                 );
                                                             }
@@ -2471,23 +2580,42 @@ const PanelVariablesEjecucion = ({
                                                                             item.expresion ===
                                                                             nombre
                                                                     );
+                                                                const valor =
+                                                                    evaluacion?.[
+                                                                        evaluacion.length -
+                                                                            1
+                                                                    ]?.valor;
                                                                 return (
                                                                     <td
                                                                         key={`evaluacion:${nombre}`}
                                                                     >
-                                                                        {evaluacion?.[
-                                                                            evaluacion.length -
-                                                                                1
-                                                                        ]?.valor ??
-                                                                            '—'}
+                                                                        <span
+                                                                            className={
+                                                                                valor !==
+                                                                                undefined
+                                                                                    ? 'informe-ejecucion-valor-evaluacion'
+                                                                                    : 'informe-ejecucion-valor-vacio'
+                                                                            }
+                                                                        >
+                                                                            {valor ??
+                                                                                '—'}
+                                                                        </span>
                                                                     </td>
                                                                 );
                                                             }
                                                         )}
                                                         {salidaVisible && (
                                                             <td>
-                                                                {capturaDe.salida ??
-                                                                    '—'}
+                                                                <span
+                                                                    className={
+                                                                        capturaDe.salida
+                                                                            ? 'informe-ejecucion-valor-salida'
+                                                                            : 'informe-ejecucion-valor-vacio'
+                                                                    }
+                                                                >
+                                                                    {capturaDe.salida ??
+                                                                        '—'}
+                                                                </span>
                                                             </td>
                                                         )}
                                                     </tr>
