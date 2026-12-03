@@ -50,6 +50,8 @@ export interface EstadoEjecucion {
     evaluaciones?: EvaluacionEstado[];
     /** Texto emitido en la consola durante el evento, si corresponde. */
     salida?: string;
+    /** Variables con asignación explícita registrada hasta esta captura. */
+    variablesAsignadas?: string[];
     variables: VariableEstado[];
 }
 

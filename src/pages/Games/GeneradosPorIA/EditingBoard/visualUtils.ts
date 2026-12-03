@@ -34,6 +34,43 @@ export const clasificarValor = (valor: string): TipoValor => {
     return 'texto';
 };
 
+export const variableFueAsignada = (
+    captura: EstadoEjecucion,
+    nombre: string
+): boolean => {
+    if (captura.variablesAsignadas === undefined) return true;
+    const nombreNormalizado = nombre.split('[')[0].trim().toLowerCase();
+    return captura.variablesAsignadas.some(
+        (variable) =>
+            variable.split('[')[0].trim().toLowerCase() === nombreNormalizado
+    );
+};
+
+export const valorVariableVisible = (
+    captura: EstadoEjecucion,
+    variable: { nombre: string; valor: string }
+): string => {
+    if (
+        clasificarValor(variable.valor) === 'arreglo' ||
+        variableFueAsignada(captura, variable.nombre)
+    ) {
+        return variable.valor;
+    }
+    return '—';
+};
+
+export const filtrarVariablesSinAsignar = (
+    historial: EstadoEjecucion[]
+): EstadoEjecucion[] =>
+    historial.map((captura) => ({
+        ...captura,
+        variables: captura.variables.filter(
+            (variable) =>
+                clasificarValor(variable.valor) === 'arreglo' ||
+                variableFueAsignada(captura, variable.nombre)
+        ),
+    }));
+
 export interface PerfilVariable {
     nombre: string;
     indice: number;

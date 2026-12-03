@@ -6,6 +6,8 @@ import {
     detectarPunterosArreglo,
     detectarSwapArreglo,
     detectarTransferenciaVariable,
+    valorVariableVisible,
+    variableFueAsignada,
     type PerfilVariable,
 } from './visualUtils';
 import PistaTransferencia from './PistaTransferencia';
@@ -811,13 +813,32 @@ export const SimulacionMovimiento: React.FC<SimulacionMovimientoProps> = ({
                             }}
                         >
                             {variablesEscalares.map((v, idx) => {
-                                const valorPrevio = valoresAnteriores.get(v.nombre);
+                                const valorPrevio = valoresAnteriores.get(
+                                    v.nombre
+                                );
+                                const asignadaAhora = variableFueAsignada(
+                                    captura,
+                                    v.nombre
+                                );
+                                const estabaAsignada = anterior
+                                    ? variableFueAsignada(anterior, v.nombre)
+                                    : false;
                                 const haCambiado =
                                     anterior !== null &&
+                                    asignadaAhora &&
                                     valorPrevio !== undefined &&
-                                    valorPrevio !== v.valor;
+                                    (!estabaAsignada ||
+                                        valorPrevio !== v.valor);
                                 const esNuevo =
-                                    anterior !== null && valorPrevio === undefined;
+                                    anterior !== null &&
+                                    asignadaAhora &&
+                                    valorPrevio === undefined;
+                                const valorPrevioVisible =
+                                    valorPrevio === undefined
+                                        ? undefined
+                                        : estabaAsignada
+                                          ? valorPrevio
+                                          : '—';
                                 const color = colorDeVariable(idx);
 
                                 const nombreNorm = v.nombre.toLowerCase();
@@ -1061,24 +1082,28 @@ export const SimulacionMovimiento: React.FC<SimulacionMovimientoProps> = ({
                                                             : 'var(--text)',
                                                 }}
                                             >
-                                                {v.valor}
+                                                {valorVariableVisible(captura, v)}
                                             </span>
 
-                                            {haCambiado && valorPrevio && (
-                                                <span
-                                                    style={{
-                                                        fontFamily: 'var(--mono)',
-                                                        fontSize: 9,
-                                                        maxWidth: '100%',
-                                                        overflowWrap: 'anywhere',
-                                                        color: '#9CA3AF',
-                                                        textDecoration: 'line-through',
-                                                    }}
-                                                    title={`Previo: ${valorPrevio}`}
-                                                >
-                                                    {valorPrevio}
-                                                </span>
-                                            )}
+                                            {haCambiado &&
+                                                valorPrevioVisible && (
+                                                    <span
+                                                        style={{
+                                                            fontFamily:
+                                                                'var(--mono)',
+                                                            fontSize: 9,
+                                                            maxWidth: '100%',
+                                                            overflowWrap:
+                                                                'anywhere',
+                                                            color: '#9CA3AF',
+                                                            textDecoration:
+                                                                'line-through',
+                                                        }}
+                                                        title={`Previo: ${valorPrevioVisible}`}
+                                                    >
+                                                        {valorPrevioVisible}
+                                                    </span>
+                                                )}
                                         </div>
 
                                         {/* Acompañamiento explícito para variables índice que apuntan a celdas */}
@@ -1133,6 +1158,10 @@ export const SimulacionMovimiento: React.FC<SimulacionMovimientoProps> = ({
                     comparacion={comparacion}
                     instruccion={instruccionActual}
                     paso={captura.paso}
+                    variablesAsignadasAntes={
+                        anterior?.variablesAsignadas ??
+                        (anterior ? undefined : [])
+                    }
                 />
             )}
         </div>

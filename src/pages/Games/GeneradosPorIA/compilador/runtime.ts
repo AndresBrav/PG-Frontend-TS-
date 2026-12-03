@@ -224,9 +224,56 @@ export async function ejecutarPseudocodigo(
     let __debugPaso = 0;
     let __debugUltimo = '';
     let __ultimoEstadoOmitido = null;
+    const __variablesAsignadas = new Set();
     const __evaluacionesPendientes = [];
     const __textoDebug = (valor) =>
         typeof valor === 'boolean' ? (valor ? 'VERDADERO' : 'FALSO') : String(valor);
+    const __registrarDestinoAsignado = (destino) => {
+        const coincidencia = String(destino || '')
+            .trim()
+            .match(/^([A-Za-zÀ-ÿ_][A-Za-zÀ-ÿ0-9_]*)/);
+        if (coincidencia) __variablesAsignadas.add(coincidencia[1].toLowerCase());
+    };
+    const __registrarAsignaciones = (instruccion, evento) => {
+        const texto = String(instruccion || '').trim();
+        const minTexto = texto.toLowerCase();
+
+        if (evento === 'lectura' && minTexto.startsWith('leer')) {
+            const destinos = texto.slice(4);
+            let inicio = 0;
+            let nivelCorchetes = 0;
+            for (let i = 0; i <= destinos.length; i++) {
+                const caracter = destinos[i];
+                if (caracter === '[') nivelCorchetes++;
+                if (caracter === ']') {
+                    nivelCorchetes = Math.max(0, nivelCorchetes - 1);
+                }
+                if (
+                    (caracter === ',' && nivelCorchetes === 0) ||
+                    i === destinos.length
+                ) {
+                    __registrarDestinoAsignado(destinos.slice(inicio, i));
+                    inicio = i + 1;
+                }
+            }
+            return;
+        }
+
+        if (minTexto.startsWith('para ')) {
+            const operador = texto.indexOf('<-');
+            if (operador > 0) {
+                __registrarDestinoAsignado(texto.slice(5, operador));
+            }
+            return;
+        }
+
+        if (evento === 'asignacion') {
+            const operador = texto.indexOf('<-');
+            if (operador > 0) {
+                __registrarDestinoAsignado(texto.slice(0, operador));
+            }
+        }
+    };
     const __registrarEvaluacion = (expresion, valor) => {
         __evaluacionesPendientes.push({ expresion, valor: __textoDebug(valor) });
         return valor;
@@ -244,6 +291,7 @@ export async function ejecutarPseudocodigo(
     const __debug = (pares, numLinea, instruccion, iteraciones, evento, evaluaciones, salidaActual) => {
         if (!callbacks.onEstado) return;
         __debugPaso++;
+        __registrarAsignaciones(instruccion, evento);
         const variables = [];
         for (const par of pares) {
             if (par[1] === undefined) continue;
@@ -258,6 +306,8 @@ export async function ejecutarPseudocodigo(
             '|' +
             JSON.stringify(iteraciones) +
             '|' +
+            JSON.stringify([...__variablesAsignadas]) +
+            '|' +
             JSON.stringify(evaluaciones) +
             '|' +
             evento +
@@ -271,6 +321,7 @@ export async function ejecutarPseudocodigo(
             iteraciones,
             evaluaciones,
             salida: salidaActual,
+            variablesAsignadas: [...__variablesAsignadas],
             variables,
         };
         // Para programas con cientos de miles de pasos solo se

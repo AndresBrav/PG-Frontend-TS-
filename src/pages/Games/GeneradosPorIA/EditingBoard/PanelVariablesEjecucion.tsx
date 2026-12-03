@@ -17,7 +17,10 @@ import {
     detectarComparacion,
     detectarTransferenciaVariable,
     evaluarAccesoArreglo,
+    filtrarVariablesSinAsignar,
     perfilesDe,
+    valorVariableVisible,
+    variableFueAsignada,
 } from './visualUtils';
 import GraficaEvolucion from './GraficaEvolucion';
 import BarrasEjecucion from './BarrasEjecucion';
@@ -269,7 +272,10 @@ const PanelVariablesEjecucion = ({
         ];
     }, [historial, preparandoImpresion]);
     const perfilesInforme = useMemo(
-        () => (preparandoImpresion ? perfilesDe(historial) : []),
+        () =>
+            preparandoImpresion
+                ? perfilesDe(filtrarVariablesSinAsignar(historial))
+                : [],
         [historial, preparandoImpresion]
     );
     const idxSeguro = Math.min(indiceRep, Math.max(total - 1, 0));
@@ -305,7 +311,13 @@ const PanelVariablesEjecucion = ({
         () => (modoVivo ? historial : historial.slice(0, idxSeguro + 1)),
         [modoVivo, historial, idxSeguro]
     );
-    const perfiles = useMemo(() => perfilesDe(cortado.slice(-400)), [cortado]);
+    const perfiles = useMemo(
+        () =>
+            perfilesDe(
+                filtrarVariablesSinAsignar(cortado).slice(-400)
+            ),
+        [cortado]
+    );
 
     // Valores de la captura anterior, para resaltar el cambio en chips
     const valoresAnteriores = useMemo(() => {
@@ -447,7 +459,6 @@ const PanelVariablesEjecucion = ({
     }, [captura]);
     const filasEscritorio = useMemo(() => {
         const filasGeneradas: FilaPruebaEscritorio[] = [];
-        const asignacionesFueraDeCiclo = new Set<string>();
 
         cortado.forEach((capturaDe, indice) => {
             const instruccion = capturaDe.instruccion?.trim();
@@ -468,6 +479,10 @@ const PanelVariablesEjecucion = ({
             );
             const iteraciones = capturaDe.iteraciones ?? [];
             const cicloActivo = iteraciones[iteraciones.length - 1];
+            const fueAsignadaAntes = (nombre: string) =>
+                capturaAnterior
+                    ? variableFueAsignada(capturaAnterior, nombre)
+                    : false;
 
             if (capturaDe.evento === 'condicion') {
                 const evaluaciones = evaluacionesParaMostrar(
@@ -518,15 +533,12 @@ const PanelVariablesEjecucion = ({
                 const nombreNormalizado = normVar(nombreVariable);
                 const valorNuevoTotal = valoresActuales.get(nombreNormalizado);
                 if (valorNuevoTotal === undefined) return;
-
-                const yaAsignadaFueraDeCiclo =
-                    asignacionesFueraDeCiclo.has(nombreNormalizado);
+                const yaFueAsignada = fueAsignadaAntes(nombreVariable);
 
                 let valorCeldaNuevo = valorNuevoTotal;
-                const valorCeldaAnterior =
-                    cicloActivo || yaAsignadaFueraDeCiclo
-                        ? (valoresAnteriores.get(nombreNormalizado) ?? '—')
-                        : '—';
+                const valorCeldaAnterior = yaFueAsignada
+                    ? (valoresAnteriores.get(nombreNormalizado) ?? '—')
+                    : '—';
 
                 if (esArreglo) {
                     try {
@@ -568,7 +580,7 @@ const PanelVariablesEjecucion = ({
                     linea: capturaDe.linea ?? 0,
                     iteracion: cicloActivo
                         ? String(cicloActivo.iteracion)
-                        : yaAsignadaFueraDeCiclo
+                        : yaFueAsignada
                           ? '—'
                           : 'Inicial',
                     control: describirControl(iteraciones),
@@ -583,9 +595,6 @@ const PanelVariablesEjecucion = ({
                     nuevo: valorCeldaNuevo,
                 });
 
-                if (!cicloActivo) {
-                    asignacionesFueraDeCiclo.add(nombreNormalizado);
-                }
                 return;
             }
 
@@ -598,8 +607,9 @@ const PanelVariablesEjecucion = ({
                 const varParaNorm = normVar(varPara);
                 const valorNuevo = valoresActuales.get(varParaNorm);
                 if (valorNuevo !== undefined) {
-                    const valorAnterior =
-                        valoresAnteriores.get(varParaNorm) ?? '—';
+                    const valorAnterior = fueAsignadaAntes(varPara)
+                        ? (valoresAnteriores.get(varParaNorm) ?? '—')
+                        : '—';
                     filasGeneradas.push({
                         paso: capturaDe.paso,
                         linea: capturaDe.linea ?? 0,
@@ -631,8 +641,9 @@ const PanelVariablesEjecucion = ({
                     const nombreNorm = normVar(nombreBase);
                     const valorNuevo = valoresActuales.get(nombreNorm);
                     if (valorNuevo !== undefined) {
-                        const valorAnterior =
-                            valoresAnteriores.get(nombreNorm) ?? '—';
+                        const valorAnterior = fueAsignadaAntes(nombreBase)
+                            ? (valoresAnteriores.get(nombreNorm) ?? '—')
+                            : '—';
                         filasGeneradas.push({
                             paso: capturaDe.paso,
                             linea: capturaDe.linea ?? 0,
@@ -852,7 +863,7 @@ const PanelVariablesEjecucion = ({
         filas.map((capturaDe, idxFila) => {
             const fila: Record<string, string> = {};
             for (const v of capturaDe.variables) {
-                fila[v.nombre] = v.valor;
+                fila[v.nombre] = valorVariableVisible(capturaDe, v);
             }
 
             // Llenar valores evaluados para columnas de accesos indexados (ej: numeros[i])
@@ -1125,8 +1136,18 @@ const PanelVariablesEjecucion = ({
                         >
                             {captura.variables.map((v) => {
                                 const previo = valoresAnteriores.get(v.nombre);
+                                const asignada = variableFueAsignada(
+                                    captura,
+                                    v.nombre
+                                );
                                 const cambio =
-                                    anterior !== null && previo !== v.valor;
+                                    anterior !== null &&
+                                    asignada &&
+                                    (!variableFueAsignada(
+                                        anterior,
+                                        v.nombre
+                                    ) ||
+                                        previo !== v.valor);
                                 const estaOculta = variablesOcultas.has(
                                     `variable:${v.nombre}`
                                 );
@@ -1158,7 +1179,7 @@ const PanelVariablesEjecucion = ({
                                         >
                                             {v.nombre}
                                         </b>
-                                        {` = ${v.valor}`}
+                                        {` = ${valorVariableVisible(captura, v)}`}
                                         <button
                                             type="button"
                                             onClick={() =>
@@ -1969,6 +1990,10 @@ const PanelVariablesEjecucion = ({
                                     comparacion={comparacionActiva}
                                     instruccion={captura.instruccion}
                                     paso={captura.paso}
+                                    variablesAsignadasAntes={
+                                        anterior?.variablesAsignadas ??
+                                        (anterior ? undefined : [])
+                                    }
                                 />
                             </div>
                         )}
@@ -2193,7 +2218,7 @@ const PanelVariablesEjecucion = ({
                                                     capturaDe.variables.map(
                                                         (variable) => [
                                                             variable.nombre,
-                                                            variable.valor,
+                                                            variable,
                                                         ]
                                                     )
                                                 );
@@ -2220,13 +2245,26 @@ const PanelVariablesEjecucion = ({
                                                                 '—'}
                                                         </td>
                                                         {variablesInforme.map(
-                                                            (nombre) => (
-                                                                <td key={nombre}>
-                                                                    {valores.get(
+                                                            (nombre) => {
+                                                                const variable =
+                                                                    valores.get(
                                                                         nombre
-                                                                    ) ?? '—'}
-                                                                </td>
-                                                            )
+                                                                    );
+                                                                return (
+                                                                    <td
+                                                                        key={
+                                                                            nombre
+                                                                        }
+                                                                    >
+                                                                        {variable
+                                                                            ? valorVariableVisible(
+                                                                                  capturaDe,
+                                                                                  variable
+                                                                              )
+                                                                            : '—'}
+                                                                    </td>
+                                                                );
+                                                            }
                                                         )}
                                                     </tr>
                                                 );

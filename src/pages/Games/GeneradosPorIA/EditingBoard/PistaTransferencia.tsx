@@ -6,6 +6,7 @@ interface PistaTransferenciaProps {
     comparacion?: ComparacionActiva | null;
     instruccion?: string;
     paso: number;
+    variablesAsignadasAntes?: string[];
 }
 
 export const PistaTransferencia: React.FC<PistaTransferenciaProps> = ({
@@ -13,6 +14,7 @@ export const PistaTransferencia: React.FC<PistaTransferenciaProps> = ({
     comparacion,
     instruccion,
     paso,
+    variablesAsignadasAntes,
 }) => {
     const hayTransferencia = Boolean(transferencia?.hayTransferencia);
     const hayComparacion = Boolean(comparacion?.activa);
@@ -20,6 +22,15 @@ export const PistaTransferencia: React.FC<PistaTransferenciaProps> = ({
     if (!hayTransferencia && !hayComparacion) {
         return null;
     }
+
+    const fueAsignadaAntes = (nombre?: string) =>
+        !nombre ||
+        variablesAsignadasAntes === undefined ||
+        variablesAsignadasAntes.some(
+            (variable) =>
+                variable.split('[')[0].trim().toLowerCase() ===
+                nombre.split('[')[0].trim().toLowerCase()
+        );
 
     // SI ES COMPARACIÓN LÓGICA (Si, Mientras, etc.) Y NO HAY TRANSFERENCIA EN EL MISMO PASO
     if (hayComparacion && !hayTransferencia && comparacion) {
@@ -385,6 +396,8 @@ export const PistaTransferencia: React.FC<PistaTransferenciaProps> = ({
                                     }}
                                 >
                                     {valorPrevioDestino}
+                                    {!fueAsignadaAntes(variableDestino) &&
+                                        ' (valor inicial PSeInt)'}
                                 </span>
                             )}
                     </div>
@@ -572,6 +585,8 @@ export const PistaTransferencia: React.FC<PistaTransferenciaProps> = ({
                                     }}
                                 >
                                     {orig.valor}
+                                    {!fueAsignadaAntes(orig.nombre) &&
+                                        ' (valor inicial PSeInt)'}
                                 </div>
                             </div>
                         ))}
@@ -612,6 +627,16 @@ export const PistaTransferencia: React.FC<PistaTransferenciaProps> = ({
                             }}
                         >
                             {valorOrigen}
+                            {!fueAsignadaAntes(variableOrigen) && (
+                                <span
+                                    style={{
+                                        fontSize: 9,
+                                        fontWeight: 500,
+                                    }}
+                                >
+                                    valor inicial PSeInt
+                                </span>
+                            )}
                         </div>
                     </div>
                 )}
