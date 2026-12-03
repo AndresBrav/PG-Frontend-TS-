@@ -616,30 +616,62 @@ const EditingBoard: React.FC = () => {
         }
 
         setIsRunning(true);
-        setConsoleOutput(['[Sistema] Iniciando ejecucion del pseudocodigo...']);
+        const consolaBuffer: string[] = [
+            '[Sistema] Iniciando ejecucion del pseudocodigo...',
+        ];
+        setConsoleOutput([...consolaBuffer]);
         setEstadoVariables(null);
         setHistorialVariables([]);
         setLineaActiva(null);
         estadoVariablesRef.current = null;
         historialVariablesRef.current = [];
 
+        let rafId: number | null = null;
+        let dirtyEstado = false;
+        let dirtyConsola = false;
+
+        const flushUI = () => {
+            if (rafId !== null) {
+                cancelAnimationFrame(rafId);
+                rafId = null;
+            }
+            if (dirtyEstado) {
+                dirtyEstado = false;
+                setEstadoVariables(estadoVariablesRef.current);
+                setHistorialVariables([...historialVariablesRef.current]);
+            }
+            if (dirtyConsola) {
+                dirtyConsola = false;
+                setConsoleOutput([...consolaBuffer]);
+            }
+        };
+
+        const programarFlush = () => {
+            if (rafId !== null) return;
+            rafId = requestAnimationFrame(() => {
+                rafId = null;
+                flushUI();
+            });
+        };
+
         try {
             const result = await ejecutarPseudocodigo(code, {
                 imprimir: (texto) => {
-                    setConsoleOutput((prev) => [...prev, texto]);
+                    consolaBuffer.push(texto);
+                    dirtyConsola = true;
+                    programarFlush();
                 },
                 onEstado: (estado) => {
                     estadoVariablesRef.current = estado;
-                    historialVariablesRef.current = [
-                        ...historialVariablesRef.current.slice(-999),
-                        estado,
-                    ];
-                    setEstadoVariables(estado);
-                    setHistorialVariables(
-                        (prev) => [...prev.slice(-999), estado]
-                    );
+                    historialVariablesRef.current.push(estado);
+                    if (historialVariablesRef.current.length > 1000) {
+                        historialVariablesRef.current.shift();
+                    }
+                    dirtyEstado = true;
+                    programarFlush();
                 },
                 pedirEntrada: async (nombre, _tipo, mensajePrevio) => {
+                    flushUI();
                     const aviso = mensajePrevio
                         ? `<div style="text-align:left;color:#555;line-height:1.5;font-weight:bold;margin-bottom:8px;">${mensajePrevio}</div>`
                         : '';
@@ -666,22 +698,21 @@ const EditingBoard: React.FC = () => {
 
                     if (!isConfirmed) {
                         // Cancelar detiene TODA la ejecución, no solo esta iteración
-                        setConsoleOutput((prev) => [
-                            ...prev,
+                        consolaBuffer.push(
                             `> ${nombre} = (cancelado)`,
                             '[Sistema] Ejecucion cancelada por el usuario.',
-                        ]);
+                        );
+                        setConsoleOutput([...consolaBuffer]);
                         throw new Error(ERROR_CANCELADO);
                     }
                     const valor = value ?? '';
-                    setConsoleOutput((prev) => [
-                        ...prev,
-                        `> ${nombre} = ${valor}`,
-                    ]);
+                    consolaBuffer.push(`> ${nombre} = ${valor}`);
+                    setConsoleOutput([...consolaBuffer]);
                     return String(valor);
                 },
             });
 
+            flushUI();
             setIsRunning(false);
 
             if (result.error) {

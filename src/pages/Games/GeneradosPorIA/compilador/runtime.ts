@@ -223,6 +223,7 @@ export async function ejecutarPseudocodigo(
     };
     let __debugPaso = 0;
     let __debugUltimo = '';
+    let __ultimoEstadoOmitido = null;
     const __evaluacionesPendientes = [];
     const __textoDebug = (valor) =>
         typeof valor === 'boolean' ? (valor ? 'VERDADERO' : 'FALSO') : String(valor);
@@ -231,17 +232,18 @@ export async function ejecutarPseudocodigo(
         return valor;
     };
     const __tomarEvaluaciones = () => __evaluacionesPendientes.splice(0);
+    const __emitirEstadoOmitido = () => {
+        if (!callbacks.onEstado || !__ultimoEstadoOmitido) return;
+        const pendiente = __ultimoEstadoOmitido;
+        __ultimoEstadoOmitido = null;
+        if (pendiente.huella !== __debugUltimo) {
+            __debugUltimo = pendiente.huella;
+            callbacks.onEstado(pendiente.estado);
+        }
+    };
     const __debug = (pares, numLinea, instruccion, iteraciones, evento, evaluaciones, salidaActual) => {
         if (!callbacks.onEstado) return;
         __debugPaso++;
-        // Para programas con cientos de miles de pasos solo se
-        // reenvían al panel los primeros 300 pasos y luego 1 de cada 1000,
-        // conservando siempre las salidas y las condiciones falsas finales.
-        const esEventoFinal =
-            evento === 'salida' ||
-            (evento === 'condicion' &&
-                evaluaciones[evaluaciones.length - 1]?.valor === 'FALSO');
-        if (__debugPaso > 300 && __debugPaso % 1000 !== 0 && !esEventoFinal) return;
         const variables = [];
         for (const par of pares) {
             if (par[1] === undefined) continue;
@@ -261,9 +263,7 @@ export async function ejecutarPseudocodigo(
             evento +
             '|' +
             salidaActual;
-        if (huella === __debugUltimo) return;
-        __debugUltimo = huella;
-        callbacks.onEstado({
+        const estado = {
             paso: __debugPaso,
             linea: numLinea,
             instruccion,
@@ -272,7 +272,19 @@ export async function ejecutarPseudocodigo(
             evaluaciones,
             salida: salidaActual,
             variables,
-        });
+        };
+        // Para programas con cientos de miles de pasos solo se
+        // reenvían al panel los primeros 300 pasos y luego 1 de cada 1000,
+        // conservando siempre las salidas y el último estado omitido.
+        const esEventoPrioritario = evento === 'salida';
+        if (__debugPaso > 300 && __debugPaso % 1000 !== 0 && !esEventoPrioritario) {
+            __ultimoEstadoOmitido = { huella, estado };
+            return;
+        }
+        if (huella === __debugUltimo) return;
+        __ultimoEstadoOmitido = null;
+        __debugUltimo = huella;
+        callbacks.onEstado(estado);
     };
     const __evaluarCondicion = (pares, numLinea, instruccion, iteraciones, expresion, valor) => {
         const evaluaciones = __tomarEvaluaciones();
@@ -288,6 +300,7 @@ export async function ejecutarPseudocodigo(
     };
     const __ultimoMensaje = { valor: '' };
     const __leer = async (nombre, tipo, numLinea) => {
+        __emitirEstadoOmitido();
         const valor = await callbacks.pedirEntrada(
             nombre,
             tipo,
@@ -304,7 +317,11 @@ export async function ejecutarPseudocodigo(
         salida.push(texto);
     };
 ${FUNCIONES_INCORPORADAS}
+try {
 ${fuente}
+} finally {
+    __emitirEstadoOmitido();
+}
 `;
 
     let fn: Function;

@@ -290,6 +290,7 @@ const PanelVariablesEjecucion = ({
         const vistos = new Set<string>();
         for (const capturaDe of filas) {
             for (const evaluacion of capturaDe.evaluaciones ?? []) {
+                if (/\b__arrGet\s*\(/.test(evaluacion.expresion)) continue;
                 vistos.add(evaluacion.expresion);
             }
         }

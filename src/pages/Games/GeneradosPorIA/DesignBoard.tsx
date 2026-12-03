@@ -429,29 +429,56 @@ function DesignBoard() {
         historialVariablesRef.current = [];
         flowEditorRef.current.setNodeHighlight(null, null);
 
+        let rafId: number | null = null;
+        let dirtyEstado = false;
+        const consolaBuffer: string[] = [];
+
+        const flushUI = () => {
+            if (rafId !== null) {
+                cancelAnimationFrame(rafId);
+                rafId = null;
+            }
+            if (dirtyEstado) {
+                dirtyEstado = false;
+                const ultimo = estadoVariablesRef.current;
+                setEstadoVariables(ultimo);
+                setHistorialVariables([...historialVariablesRef.current]);
+                const nodo = ultimo?.linea
+                    ? (mapaLineaNodoRef.current?.get(ultimo.linea) ?? null)
+                    : null;
+                flowEditorRef.current?.setNodeHighlight(nodo);
+            }
+            if (consolaBuffer.length > 0) {
+                const nuevas = consolaBuffer.splice(0);
+                setSalidaConsola((prev) => [...prev, ...nuevas]);
+            }
+        };
+
+        const programarFlush = () => {
+            if (rafId !== null) return;
+            rafId = requestAnimationFrame(() => {
+                rafId = null;
+                flushUI();
+            });
+        };
+
         try {
             const result = await ejecutarPseudocodigo(codigo, {
                 imprimir: (texto) => {
-                    setSalidaConsola((prev) => [...prev, texto]);
+                    consolaBuffer.push(texto);
+                    programarFlush();
                 },
                 onEstado: (estado) => {
                     estadoVariablesRef.current = estado;
-                    historialVariablesRef.current = [
-                        ...historialVariablesRef.current.slice(-999),
-                        estado,
-                    ];
-                    setEstadoVariables(estado);
-                    setHistorialVariables(
-                        (prev) => [...prev.slice(-999), estado]
-                    );
-                    // Ilumina el símbolo del diagrama que se está ejecutando
-                    const nodo = estado.linea
-                        ? (mapaLineaNodoRef.current?.get(estado.linea) ??
-                          null)
-                        : null;
-                    flowEditorRef.current?.setNodeHighlight(nodo);
+                    historialVariablesRef.current.push(estado);
+                    if (historialVariablesRef.current.length > 1000) {
+                        historialVariablesRef.current.shift();
+                    }
+                    dirtyEstado = true;
+                    programarFlush();
                 },
                 pedirEntrada: async (nombre, _tipo, mensajePrevio) => {
+                    flushUI();
                     // Ilumina el símbolo "Leer" que pide la entrada
                     const lineaLeer = estadoVariablesRef.current?.linea;
                     const nodoLeer = lineaLeer
@@ -502,6 +529,7 @@ function DesignBoard() {
                 },
             });
 
+            flushUI();
             setEjecutando(false);
 
             if (result.error) {
@@ -539,6 +567,7 @@ function DesignBoard() {
                 '[Sistema] Ejecucion finalizada.',
             ]);
         } catch (err) {
+            flushUI();
             setEjecutando(false);
             if (esCanceladoPorUsuario(err)) {
                 flowEditorRef.current?.setNodeHighlight(null, null);
