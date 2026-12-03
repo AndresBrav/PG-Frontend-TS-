@@ -315,7 +315,7 @@
         overflow-wrap: anywhere !important;
     }
 
-    .informe-ejecucion-traza {
+    .informe-ejecucion-traza-con-salto {
         break-after: page !important;
         page-break-after: always !important;
     }
@@ -443,7 +443,7 @@
         color: #fbbf24 !important;
     }
 
-    .informe-ejecucion-graficos {
+    .informe-ejecucion-graficos-con-salto {
         break-before: page !important;
         page-break-before: always !important;
     }

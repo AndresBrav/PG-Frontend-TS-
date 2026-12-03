@@ -44,6 +44,17 @@ interface PanelVariablesEjecucionProps {
 }
 
 type TabVisual = 'tabla' | 'escritorio' | 'evolucion' | 'barras' | 'simulacion';
+type SeccionInforme = 'tabla' | 'evolucion' | 'barras' | 'simulacion';
+
+const SECCIONES_INFORME: {
+    id: SeccionInforme;
+    etiqueta: string;
+}[] = [
+    { id: 'tabla', etiqueta: '📋 Tabla' },
+    { id: 'evolucion', etiqueta: '📈 Evolución' },
+    { id: 'barras', etiqueta: '📊 Barras' },
+    { id: 'simulacion', etiqueta: '🎬 Simulación' },
+];
 
 const TABS: { id: TabVisual; etiqueta: string; titulo: string }[] = [
     { id: 'tabla', etiqueta: '📋 Tabla', titulo: 'chips y traza tipo PSeInt' },
@@ -241,9 +252,26 @@ const PanelVariablesEjecucion = ({
     const [velocidad, setVelocidad] = useState(2);
     const [mostrarHistorial, setMostrarHistorial] = useState(true);
     const [preparandoImpresion, setPreparandoImpresion] = useState(false);
+    const [mostrarOpcionesImpresion, setMostrarOpcionesImpresion] =
+        useState(false);
+    const [seccionesInforme, setSeccionesInforme] = useState<
+        Set<SeccionInforme>
+    >(() => new Set(SECCIONES_INFORME.map((seccion) => seccion.id)));
     const [variablesOcultas, setVariablesOcultas] = useState<Set<string>>(
         new Set()
     );
+
+    const alternarSeccionInforme = (seccion: SeccionInforme) => {
+        setSeccionesInforme((actuales) => {
+            const nuevas = new Set(actuales);
+            if (nuevas.has(seccion)) {
+                nuevas.delete(seccion);
+            } else {
+                nuevas.add(seccion);
+            }
+            return nuevas;
+        });
+    };
 
     const alternarVisibilidadVariable = (nombre: string) => {
         setVariablesOcultas((prev) => {
@@ -1059,9 +1087,131 @@ const PanelVariablesEjecucion = ({
                                 : 'modo película ⏯'}
                         </span>
                     )}
+                    <div style={{ position: 'relative' }}>
+                        <button
+                            type="button"
+                            onClick={() =>
+                                setMostrarOpcionesImpresion((visible) => !visible)
+                            }
+                            aria-expanded={mostrarOpcionesImpresion}
+                            aria-label="Elegir secciones del PDF"
+                            title="Elegir qué secciones incluir en el PDF"
+                            style={{
+                                border: '1px solid var(--border)',
+                                borderRadius: 6,
+                                background: 'var(--sidebar-bg)',
+                                color: 'var(--text)',
+                                cursor: 'pointer',
+                                fontSize: 10,
+                                padding: '4px 7px',
+                                whiteSpace: 'nowrap',
+                            }}
+                        >
+                            📄 Contenido
+                        </button>
+                        {mostrarOpcionesImpresion && (
+                            <div
+                                role="group"
+                                aria-label="Secciones incluidas en el PDF"
+                                style={{
+                                    position: 'absolute',
+                                    top: 'calc(100% + 6px)',
+                                    right: 0,
+                                    zIndex: 100,
+                                    width: 205,
+                                    padding: 8,
+                                    border: '1px solid var(--border)',
+                                    borderRadius: 8,
+                                    background: 'var(--sidebar-bg)',
+                                    boxShadow: '0 8px 24px rgba(0,0,0,0.28)',
+                                }}
+                            >
+                                <div
+                                    style={{
+                                        margin: '0 0 6px',
+                                        color: 'var(--text-h)',
+                                        fontSize: 11,
+                                        fontWeight: 700,
+                                    }}
+                                >
+                                    Incluir en el PDF
+                                </div>
+                                {SECCIONES_INFORME.map((seccion) => {
+                                    const incluida = seccionesInforme.has(
+                                        seccion.id
+                                    );
+                                    return (
+                                        <button
+                                            key={seccion.id}
+                                            type="button"
+                                            onClick={() =>
+                                                alternarSeccionInforme(
+                                                    seccion.id
+                                                )
+                                            }
+                                            aria-pressed={incluida}
+                                            aria-label={`${incluida ? 'Quitar' : 'Incluir'} ${seccion.etiqueta} en el PDF`}
+                                            title={
+                                                incluida
+                                                    ? 'Se incluirá en el PDF'
+                                                    : 'No se incluirá en el PDF'
+                                            }
+                                            style={{
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                gap: 8,
+                                                width: '100%',
+                                                padding: '6px 5px',
+                                                border: 'none',
+                                                borderRadius: 5,
+                                                background: incluida
+                                                    ? 'rgba(74,222,128,0.08)'
+                                                    : 'transparent',
+                                                color: incluida
+                                                    ? 'var(--text-h)'
+                                                    : '#888',
+                                                cursor: 'pointer',
+                                                textAlign: 'left',
+                                                fontSize: 11,
+                                            }}
+                                        >
+                                            <span
+                                                style={{
+                                                    color: incluida
+                                                        ? '#4ADE80'
+                                                        : '#888',
+                                                    display: 'inline-flex',
+                                                }}
+                                            >
+                                                <IconoOjo
+                                                    visible={incluida}
+                                                    size={14}
+                                                />
+                                            </span>
+                                            {seccion.etiqueta}
+                                        </button>
+                                    );
+                                })}
+                                <div
+                                    style={{
+                                        marginTop: 6,
+                                        paddingTop: 6,
+                                        borderTop: '1px solid var(--border)',
+                                        color: '#888',
+                                        fontSize: 10,
+                                    }}
+                                >
+                                    El código se incluye siempre.
+                                </div>
+                            </div>
+                        )}
+                    </div>
                     <button
                         type="button"
-                        onClick={() => setPreparandoImpresion(true)}
+                        onClick={() => {
+                            setMostrarOpcionesImpresion(false);
+                            setPreparandoImpresion(true);
+                        }}
                         disabled={
                             historial.length === 0 ||
                             enEjecucion ||
@@ -2218,8 +2368,7 @@ const PanelVariablesEjecucion = ({
                             <h1>Informe de ejecución paso a paso</h1>
                             <p>
                                 {historial.length} pasos registrados. Se
-                                incluyen las variables, las operaciones y la
-                                simulación gráfica de cada paso.
+                                incluyen las secciones seleccionadas.
                             </p>
                         </header>
 
@@ -2242,7 +2391,16 @@ const PanelVariablesEjecucion = ({
                             </section>
                         )}
 
-                        <section className="informe-ejecucion-traza">
+                        {seccionesInforme.has('tabla') && (
+                            <section
+                                className={`informe-ejecucion-traza${
+                                    seccionesInforme.has('simulacion') ||
+                                    seccionesInforme.has('evolucion') ||
+                                    seccionesInforme.has('barras')
+                                        ? ' informe-ejecucion-traza-con-salto'
+                                        : ''
+                                }`}
+                            >
                             <h2>
                                 Traza de variables por paso ({historial.length}{' '}
                                 pasos)
@@ -2625,9 +2783,11 @@ const PanelVariablesEjecucion = ({
                                     </tbody>
                                 </table>
                             </div>
-                        </section>
+                            </section>
+                        )}
 
-                        <section className="informe-ejecucion-pasos">
+                        {seccionesInforme.has('simulacion') && (
+                            <section className="informe-ejecucion-pasos">
                             <h2>Detalle y simulación de cada paso</h2>
                             {historial.map((capturaDe, indice) => (
                                 <section
@@ -2662,29 +2822,49 @@ const PanelVariablesEjecucion = ({
                                     />
                                 </section>
                             ))}
-                        </section>
+                            </section>
+                        )}
 
-                        <section className="informe-ejecucion-graficos">
-                            <h2>Gráficos de la ejecución</h2>
-                            <div className="informe-ejecucion-grafico">
-                                <h3>Evolución de variables</h3>
-                                <GraficaEvolucion perfiles={perfilesInforme} />
-                            </div>
-                            <div className="informe-ejecucion-grafico">
-                                <h3>
-                                    Barras de variables numéricas al finalizar
-                                </h3>
-                                <BarrasEjecucion
-                                    perfiles={perfilesInforme}
-                                    captura={ultima}
-                                    anterior={
-                                        historial.length > 1
-                                            ? historial[historial.length - 2]
-                                            : null
-                                    }
-                                />
-                            </div>
-                        </section>
+                        {(seccionesInforme.has('evolucion') ||
+                            seccionesInforme.has('barras')) && (
+                            <section
+                                className={`informe-ejecucion-graficos${
+                                    seccionesInforme.has('tabla') ||
+                                    seccionesInforme.has('simulacion')
+                                        ? ' informe-ejecucion-graficos-con-salto'
+                                        : ''
+                                }`}
+                            >
+                                <h2>Gráficos de la ejecución</h2>
+                                {seccionesInforme.has('evolucion') && (
+                                    <div className="informe-ejecucion-grafico">
+                                        <h3>Evolución de variables</h3>
+                                        <GraficaEvolucion
+                                            perfiles={perfilesInforme}
+                                        />
+                                    </div>
+                                )}
+                                {seccionesInforme.has('barras') && (
+                                    <div className="informe-ejecucion-grafico">
+                                        <h3>
+                                            Barras de variables numéricas al
+                                            finalizar
+                                        </h3>
+                                        <BarrasEjecucion
+                                            perfiles={perfilesInforme}
+                                            captura={ultima}
+                                            anterior={
+                                                historial.length > 1
+                                                    ? historial[
+                                                          historial.length - 2
+                                                      ]
+                                                    : null
+                                            }
+                                        />
+                                    </div>
+                                )}
+                            </section>
+                        )}
                     </main>,
                     document.body
                 )}
