@@ -1653,6 +1653,7 @@ const EditingBoard: React.FC = () => {
                     <PanelVariablesEjecucion
                         estado={estadoVariables}
                         historial={historialVariables}
+                        codigoFuente={code}
                         enEjecucion={isRunning}
                         soloCondicionesPseint
                         onLineaActiva={setLineaActiva}

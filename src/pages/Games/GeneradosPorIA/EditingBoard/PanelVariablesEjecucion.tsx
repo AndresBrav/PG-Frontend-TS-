@@ -33,6 +33,8 @@ interface PanelVariablesEjecucionProps {
     estado: EstadoEjecucion | null;
     /** Traza histórica de capturas (más antigua primero). */
     historial: EstadoEjecucion[];
+    /** Código del editor que se incluirá en el informe de ejecución. */
+    codigoFuente?: string;
     /** true mientras corre el pseudocódigo. */
     enEjecucion: boolean;
     /** Muestra solo las condiciones escritas en pseudocódigo. */
@@ -225,6 +227,7 @@ const IconoOjo = ({
 const PanelVariablesEjecucion = ({
     estado,
     historial,
+    codigoFuente,
     enEjecucion,
     soloCondicionesPseint = false,
     onLineaActiva,
@@ -271,6 +274,31 @@ const PanelVariablesEjecucion = ({
             ),
         ];
     }, [historial, preparandoImpresion]);
+    const accesosInforme = useMemo(() => {
+        if (!preparandoImpresion) return [];
+        return [
+            ...new Set(
+                historial.flatMap((capturaDe) =>
+                    (capturaDe.instruccion?.match(
+                        /[A-Za-zÀ-ÿ_][A-Za-zÀ-ÿ0-9_]*\s*\[\s*[^\]]+?\s*\]/g
+                    ) ?? []).map((acceso) => acceso.replace(/\s+/g, ''))
+                )
+            ),
+        ];
+    }, [historial, preparandoImpresion]);
+    const evaluacionesInforme = useMemo(() => {
+        if (!preparandoImpresion) return [];
+        return [
+            ...new Set(
+                historial.flatMap((capturaDe) =>
+                    evaluacionesParaMostrar(
+                        capturaDe,
+                        soloCondicionesPseint
+                    ).map((evaluacion) => evaluacion.expresion)
+                )
+            ),
+        ];
+    }, [historial, preparandoImpresion, soloCondicionesPseint]);
     const perfilesInforme = useMemo(
         () =>
             preparandoImpresion
@@ -2195,20 +2223,76 @@ const PanelVariablesEjecucion = ({
                             </p>
                         </header>
 
+                        {codigoFuente !== undefined && (
+                            <section className="informe-ejecucion-codigo">
+                                <h2>Código del editor</h2>
+                                <div className="informe-ejecucion-codigo-lineas">
+                                    {(codigoFuente || '—')
+                                        .split(/\r\n|\r|\n/)
+                                        .map((linea, indice) => (
+                                            <div
+                                                className="informe-ejecucion-codigo-linea"
+                                                key={indice}
+                                            >
+                                                <span>{indice + 1}</span>
+                                                <code>{linea || ' '}</code>
+                                            </div>
+                                        ))}
+                                </div>
+                            </section>
+                        )}
+
                         <section className="informe-ejecucion-traza">
-                            <h2>Tabla de variables por paso</h2>
+                            <h2>
+                                Traza de variables por paso ({historial.length}{' '}
+                                pasos)
+                            </h2>
                             <div className="informe-ejecucion-tabla-contenedor">
                                 <table>
                                     <thead>
                                         <tr>
-                                            <th>Paso</th>
-                                            <th>Línea</th>
-                                            <th>Evento</th>
-                                            <th>Instrucción</th>
-                                            <th>Salida</th>
-                                            {variablesInforme.map((nombre) => (
-                                                <th key={nombre}>{nombre}</th>
-                                            ))}
+                                            <th>paso</th>
+                                            {eventoVisible && <th>Evento</th>}
+                                            <th>línea</th>
+                                            {variablesInforme
+                                                .filter(
+                                                    (nombre) =>
+                                                        !variablesOcultas.has(
+                                                            `variable:${nombre}`
+                                                        )
+                                                )
+                                                .map((nombre) => (
+                                                    <th key={nombre}>
+                                                        {nombre}
+                                                    </th>
+                                                ))}
+                                            {accesosInforme
+                                                .filter(
+                                                    (nombre) =>
+                                                        !variablesOcultas.has(
+                                                            `variable:${nombre}`
+                                                        )
+                                                )
+                                                .map((nombre) => (
+                                                    <th key={nombre}>
+                                                        {nombre}
+                                                    </th>
+                                                ))}
+                                            {evaluacionesInforme
+                                                .filter(
+                                                    (nombre) =>
+                                                        !variablesOcultas.has(
+                                                            `evaluacion:${nombre}`
+                                                        )
+                                                )
+                                                .map((nombre) => (
+                                                    <th
+                                                        key={`evaluacion:${nombre}`}
+                                                    >
+                                                        {nombre}
+                                                    </th>
+                                                ))}
+                                            {salidaVisible && <th>Salida</th>}
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -2217,7 +2301,7 @@ const PanelVariablesEjecucion = ({
                                                 const valores = new Map(
                                                     capturaDe.variables.map(
                                                         (variable) => [
-                                                            variable.nombre,
+                                                            normVar(variable.nombre),
                                                             variable,
                                                         ]
                                                     )
@@ -2227,29 +2311,33 @@ const PanelVariablesEjecucion = ({
                                                         key={`${capturaDe.paso}-${indice}`}
                                                     >
                                                         <td>{capturaDe.paso}</td>
+                                                        {eventoVisible && (
+                                                            <td>
+                                                                {etiquetaEvento(
+                                                                    capturaDe
+                                                                )}
+                                                            </td>
+                                                        )}
                                                         <td>
-                                                            {capturaDe.linea ??
-                                                                '—'}
-                                                        </td>
-                                                        <td>
-                                                            {etiquetaEventoInforme(
-                                                                capturaDe.evento
-                                                            )}
-                                                        </td>
-                                                        <td>
-                                                            {capturaDe.instruccion ??
-                                                                '—'}
-                                                        </td>
-                                                        <td>
-                                                            {capturaDe.salida ??
-                                                                '—'}
+                                                            {capturaDe.linea
+                                                                ? `L${capturaDe.linea}`
+                                                                : '—'}
                                                         </td>
                                                         {variablesInforme.map(
                                                             (nombre) => {
                                                                 const variable =
                                                                     valores.get(
-                                                                        nombre
+                                                                        normVar(
+                                                                            nombre
+                                                                        )
                                                                     );
+                                                                if (
+                                                                    variablesOcultas.has(
+                                                                        `variable:${nombre}`
+                                                                    )
+                                                                ) {
+                                                                    return null;
+                                                                }
                                                                 return (
                                                                     <td
                                                                         key={
@@ -2265,6 +2353,73 @@ const PanelVariablesEjecucion = ({
                                                                     </td>
                                                                 );
                                                             }
+                                                        )}
+                                                        {accesosInforme.map(
+                                                            (nombre) => {
+                                                                if (
+                                                                    variablesOcultas.has(
+                                                                        `variable:${nombre}`
+                                                                    )
+                                                                ) {
+                                                                    return null;
+                                                                }
+                                                                const acceso =
+                                                                    evaluarAccesoArreglo(
+                                                                        nombre,
+                                                                        capturaDe.variables
+                                                                    );
+                                                                const indiceAcceso =
+                                                                    acceso?.celdaConcreta.match(
+                                                                        /\[([^\]]+)\]$/
+                                                                    )?.[1];
+                                                                return (
+                                                                    <td
+                                                                        key={
+                                                                            nombre
+                                                                        }
+                                                                    >
+                                                                        {acceso?.valorCelda ??
+                                                                            '—'}
+                                                                        {indiceAcceso
+                                                                            ? ` [${indiceAcceso}]`
+                                                                            : ''}
+                                                                    </td>
+                                                                );
+                                                            }
+                                                        )}
+                                                        {evaluacionesInforme.map(
+                                                            (nombre) => {
+                                                                if (
+                                                                    variablesOcultas.has(
+                                                                        `evaluacion:${nombre}`
+                                                                    )
+                                                                ) {
+                                                                    return null;
+                                                                }
+                                                                const evaluacion =
+                                                                    capturaDe.evaluaciones?.filter(
+                                                                        (item) =>
+                                                                            item.expresion ===
+                                                                            nombre
+                                                                    );
+                                                                return (
+                                                                    <td
+                                                                        key={`evaluacion:${nombre}`}
+                                                                    >
+                                                                        {evaluacion?.[
+                                                                            evaluacion.length -
+                                                                                1
+                                                                        ]?.valor ??
+                                                                            '—'}
+                                                                    </td>
+                                                                );
+                                                            }
+                                                        )}
+                                                        {salidaVisible && (
+                                                            <td>
+                                                                {capturaDe.salida ??
+                                                                    '—'}
+                                                            </td>
                                                         )}
                                                     </tr>
                                                 );

@@ -281,6 +281,40 @@
         margin: 3px 0 8px !important;
     }
 
+    .informe-ejecucion-codigo {
+        margin-bottom: 12px !important;
+    }
+
+    .informe-ejecucion-codigo-lineas {
+        padding: 8px 0 !important;
+        border: 1px solid #bbb !important;
+        background: #f7f7f7 !important;
+        color: #111 !important;
+        font-family: monospace !important;
+        font-size: 8pt !important;
+        line-height: 1.4 !important;
+    }
+
+    .informe-ejecucion-codigo-linea {
+        display: grid !important;
+        grid-template-columns: 3em minmax(0, 1fr) !important;
+        gap: 8px !important;
+        padding: 0 8px !important;
+    }
+
+    .informe-ejecucion-codigo-linea > span {
+        color: #666 !important;
+        text-align: right !important;
+        user-select: none !important;
+    }
+
+    .informe-ejecucion-codigo-linea code {
+        color: #111 !important;
+        font-family: inherit !important;
+        white-space: pre-wrap !important;
+        overflow-wrap: anywhere !important;
+    }
+
     .informe-ejecucion-traza {
         break-after: page !important;
         page-break-after: always !important;
