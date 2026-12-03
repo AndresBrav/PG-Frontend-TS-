@@ -5,6 +5,7 @@ import React, {
     useRef,
     useState,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { normVar } from '../compilador';
 import type {
     ContextoIteracion,
@@ -31,6 +32,8 @@ interface PanelVariablesEjecucionProps {
     historial: EstadoEjecucion[];
     /** true mientras corre el pseudocódigo. */
     enEjecucion: boolean;
+    /** Muestra solo las condiciones escritas en pseudocódigo. */
+    soloCondicionesPseint?: boolean;
     /** Notifica la línea de pseudocódigo asociada a la vista actual (para el resalta del editor). */
     onLineaActiva?: (linea: number | null) => void;
 }
@@ -62,6 +65,21 @@ const TABS: { id: TabVisual; etiqueta: string; titulo: string }[] = [
 ];
 
 const MAX_FILAS = 150;
+
+const evaluacionesParaMostrar = (
+    captura: EstadoEjecucion,
+    soloCondicionesPseint: boolean
+) => {
+    const evaluaciones = captura.evaluaciones ?? [];
+    if (!soloCondicionesPseint) {
+        return evaluaciones.filter(
+            (evaluacion) => !/\b__arrGet\s*\(/.test(evaluacion.expresion)
+        );
+    }
+    if (captura.evento !== 'condicion') return [];
+    const expresionFuente = evaluaciones[evaluaciones.length - 1];
+    return expresionFuente ? [expresionFuente] : [];
+};
 
 const coloresVariable = [
     '#4ADE80',
@@ -122,6 +140,21 @@ const celdaEscritorio = {
     fontSize: 13,
     borderBottom: '1px solid var(--border)',
     whiteSpace: 'nowrap' as const,
+};
+
+const etiquetaEventoInforme = (evento?: EstadoEjecucion['evento']) => {
+    switch (evento) {
+        case 'condicion':
+            return 'Condición';
+        case 'asignacion':
+            return 'Asignación';
+        case 'lectura':
+            return 'Lectura';
+        case 'salida':
+            return 'Salida';
+        default:
+            return 'Instrucción';
+    }
 };
 
 /** Ícono SVG de ojo para mostrar / ocultar (mismo diseño SVG de BotonMostrarPassword) */
@@ -190,6 +223,7 @@ const PanelVariablesEjecucion = ({
     estado,
     historial,
     enEjecucion,
+    soloCondicionesPseint = false,
     onLineaActiva,
 }: PanelVariablesEjecucionProps) => {
     const [tab, setTab] = useState<TabVisual>('tabla');
@@ -200,6 +234,7 @@ const PanelVariablesEjecucion = ({
     const [reproduciendo, setReproduciendo] = useState(false);
     const [velocidad, setVelocidad] = useState(2);
     const [mostrarHistorial, setMostrarHistorial] = useState(true);
+    const [preparandoImpresion, setPreparandoImpresion] = useState(false);
     const [variablesOcultas, setVariablesOcultas] = useState<Set<string>>(
         new Set()
     );
@@ -223,6 +258,20 @@ const PanelVariablesEjecucion = ({
 
     const total = historial.length;
     const ultima = total > 0 ? historial[total - 1] : null;
+    const variablesInforme = useMemo(() => {
+        if (!preparandoImpresion) return [];
+        return [
+            ...new Set(
+                historial.flatMap((capturaDe) =>
+                    capturaDe.variables.map((variable) => variable.nombre)
+                )
+            ),
+        ];
+    }, [historial, preparandoImpresion]);
+    const perfilesInforme = useMemo(
+        () => (preparandoImpresion ? perfilesDe(historial) : []),
+        [historial, preparandoImpresion]
+    );
     const idxSeguro = Math.min(indiceRep, Math.max(total - 1, 0));
     const captura =
         modoVivo || total === 0 ? ultima : (historial[idxSeguro] ?? ultima);
@@ -233,6 +282,24 @@ const PanelVariablesEjecucion = ({
         : idxSeguro > 0
           ? historial[idxSeguro - 1]
           : null;
+
+    useEffect(() => {
+        if (!preparandoImpresion) return;
+
+        const frameId = window.requestAnimationFrame(() => {
+          document.body.dataset.seccionReporteImpresion = 'ejecucion';
+          const limpiarImpresion = () => {
+              delete document.body.dataset.seccionReporteImpresion;
+              setPreparandoImpresion(false);
+          };
+          window.addEventListener('afterprint', limpiarImpresion, {
+              once: true,
+          });
+          window.print();
+        });
+
+        return () => window.cancelAnimationFrame(frameId);
+    }, [preparandoImpresion]);
     // Traza recortada al paso activo: alimenta los valores y los gráficos
     const cortado = useMemo(
         () => (modoVivo ? historial : historial.slice(0, idxSeguro + 1)),
@@ -289,13 +356,15 @@ const PanelVariablesEjecucion = ({
     const nombresEvaluacion = useMemo(() => {
         const vistos = new Set<string>();
         for (const capturaDe of filas) {
-            for (const evaluacion of capturaDe.evaluaciones ?? []) {
-                if (/\b__arrGet\s*\(/.test(evaluacion.expresion)) continue;
+            for (const evaluacion of evaluacionesParaMostrar(
+                capturaDe,
+                soloCondicionesPseint
+            )) {
                 vistos.add(evaluacion.expresion);
             }
         }
         return [...vistos];
-    }, [filas]);
+    }, [filas, soloCondicionesPseint]);
     const nombresEvaluacionVisibles = nombresEvaluacion.filter(
         (nombre) => !variablesOcultas.has(`evaluacion:${nombre}`)
     );
@@ -401,7 +470,10 @@ const PanelVariablesEjecucion = ({
             const cicloActivo = iteraciones[iteraciones.length - 1];
 
             if (capturaDe.evento === 'condicion') {
-                const evaluaciones = capturaDe.evaluaciones ?? [];
+                const evaluaciones = evaluacionesParaMostrar(
+                    capturaDe,
+                    soloCondicionesPseint
+                );
                 const evaluacion = evaluaciones[evaluaciones.length - 1];
                 filasGeneradas.push({
                     paso: capturaDe.paso,
@@ -588,15 +660,15 @@ const PanelVariablesEjecucion = ({
                 variable: 'Evento',
                 anterior: '—',
                 operacion: instruccion,
-                nuevo:
-                    capturaDe.evaluaciones?.[
-                        (capturaDe.evaluaciones?.length ?? 0) - 1
-                    ]?.valor ?? '—',
+                nuevo: evaluacionesParaMostrar(
+                    capturaDe,
+                    soloCondicionesPseint
+                ).at(-1)?.valor ?? '—',
             });
         });
 
         return filasGeneradas.slice(-MAX_FILAS);
-    }, [cortado]);
+    }, [cortado, soloCondicionesPseint]);
 
     useLayoutEffect(() => {
         const contenedor =
@@ -710,7 +782,10 @@ const PanelVariablesEjecucion = ({
 
     const etiquetaEvento = (capturaDe: EstadoEjecucion): string => {
         if (capturaDe.evento === 'condicion') {
-            const evaluaciones = capturaDe.evaluaciones ?? [];
+            const evaluaciones = evaluacionesParaMostrar(
+                capturaDe,
+                soloCondicionesPseint
+            );
             const condicion = evaluaciones[evaluaciones.length - 1];
             return condicion
                 ? `Evaluar ${condicion.expresion}`
@@ -930,11 +1005,60 @@ const PanelVariablesEjecucion = ({
                         </span>
                     )}
                 </span>
-                {nombres.length > 0 && (
-                    <span style={{ fontSize: 10, color: '#888' }}>
-                        {modoVivo ? 'seguimiento en vivo' : 'modo película ⏯'}
-                    </span>
-                )}
+                <div
+                    style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        flexShrink: 0,
+                    }}
+                >
+                    {nombres.length > 0 && (
+                        <span style={{ fontSize: 10, color: '#888' }}>
+                            {modoVivo
+                                ? 'seguimiento en vivo'
+                                : 'modo película ⏯'}
+                        </span>
+                    )}
+                    <button
+                        type="button"
+                        onClick={() => setPreparandoImpresion(true)}
+                        disabled={
+                            historial.length === 0 ||
+                            enEjecucion ||
+                            preparandoImpresion
+                        }
+                        title={
+                            enEjecucion
+                                ? 'Espera a que termine la ejecución para exportarla'
+                                : 'Imprimir o guardar como PDF'
+                        }
+                        style={{
+                            border: '1px solid rgba(255,157,61,0.55)',
+                            borderRadius: 6,
+                            background: 'rgba(255,124,2,0.16)',
+                            color: '#FF9D3D',
+                            cursor:
+                                historial.length === 0 ||
+                                enEjecucion ||
+                                preparandoImpresion
+                                    ? 'not-allowed'
+                                    : 'pointer',
+                            opacity:
+                                historial.length === 0 ||
+                                enEjecucion ||
+                                preparandoImpresion
+                                    ? 0.55
+                                    : 1,
+                            fontSize: 10,
+                            fontWeight: 700,
+                            padding: '4px 8px',
+                            whiteSpace: 'nowrap',
+                        }}
+                    >
+                        Descargar PDF
+                    </button>
+                </div>
             </div>
 
             {/* Pestañas (Fijas arriba) */}
@@ -2031,6 +2155,149 @@ const PanelVariablesEjecucion = ({
                 onTogglePlay={alternarPlay}
                 onVelocidad={setVelocidad}
             />
+            {preparandoImpresion &&
+                createPortal(
+                    <main
+                        className="informe-ejecucion-impresion"
+                        aria-label="Informe de ejecución paso a paso"
+                    >
+                        <header className="informe-ejecucion-portada">
+                            <h1>Informe de ejecución paso a paso</h1>
+                            <p>
+                                {historial.length} pasos registrados. Se
+                                incluyen las variables, las operaciones y la
+                                simulación gráfica de cada paso.
+                            </p>
+                        </header>
+
+                        <section className="informe-ejecucion-traza">
+                            <h2>Tabla de variables por paso</h2>
+                            <div className="informe-ejecucion-tabla-contenedor">
+                                <table>
+                                    <thead>
+                                        <tr>
+                                            <th>Paso</th>
+                                            <th>Línea</th>
+                                            <th>Evento</th>
+                                            <th>Instrucción</th>
+                                            <th>Salida</th>
+                                            {variablesInforme.map((nombre) => (
+                                                <th key={nombre}>{nombre}</th>
+                                            ))}
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {historial.map(
+                                            (capturaDe, indice) => {
+                                                const valores = new Map(
+                                                    capturaDe.variables.map(
+                                                        (variable) => [
+                                                            variable.nombre,
+                                                            variable.valor,
+                                                        ]
+                                                    )
+                                                );
+                                                return (
+                                                    <tr
+                                                        key={`${capturaDe.paso}-${indice}`}
+                                                    >
+                                                        <td>{capturaDe.paso}</td>
+                                                        <td>
+                                                            {capturaDe.linea ??
+                                                                '—'}
+                                                        </td>
+                                                        <td>
+                                                            {etiquetaEventoInforme(
+                                                                capturaDe.evento
+                                                            )}
+                                                        </td>
+                                                        <td>
+                                                            {capturaDe.instruccion ??
+                                                                '—'}
+                                                        </td>
+                                                        <td>
+                                                            {capturaDe.salida ??
+                                                                '—'}
+                                                        </td>
+                                                        {variablesInforme.map(
+                                                            (nombre) => (
+                                                                <td key={nombre}>
+                                                                    {valores.get(
+                                                                        nombre
+                                                                    ) ?? '—'}
+                                                                </td>
+                                                            )
+                                                        )}
+                                                    </tr>
+                                                );
+                                            }
+                                        )}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </section>
+
+                        <section className="informe-ejecucion-pasos">
+                            <h2>Detalle y simulación de cada paso</h2>
+                            {historial.map((capturaDe, indice) => (
+                                <section
+                                    className="informe-ejecucion-paso"
+                                    key={`${capturaDe.paso}-${indice}`}
+                                >
+                                    <h3>
+                                        Paso {capturaDe.paso}
+                                        {capturaDe.linea
+                                            ? ` · Línea ${capturaDe.linea}`
+                                            : ''}
+                                    </h3>
+                                    <p className="informe-ejecucion-instruccion">
+                                        {capturaDe.instruccion ??
+                                            etiquetaEventoInforme(
+                                                capturaDe.evento
+                                            )}
+                                    </p>
+                                    <SimulacionMovimiento
+                                        perfiles={perfilesInforme}
+                                        captura={capturaDe}
+                                        anterior={
+                                            indice > 0
+                                                ? historial[indice - 1]
+                                                : null
+                                        }
+                                        historial={historial.slice(
+                                            Math.max(0, indice - 4),
+                                            indice + 1
+                                        )}
+                                        velocidad={1}
+                                    />
+                                </section>
+                            ))}
+                        </section>
+
+                        <section className="informe-ejecucion-graficos">
+                            <h2>Gráficos de la ejecución</h2>
+                            <div className="informe-ejecucion-grafico">
+                                <h3>Evolución de variables</h3>
+                                <GraficaEvolucion perfiles={perfilesInforme} />
+                            </div>
+                            <div className="informe-ejecucion-grafico">
+                                <h3>
+                                    Barras de variables numéricas al finalizar
+                                </h3>
+                                <BarrasEjecucion
+                                    perfiles={perfilesInforme}
+                                    captura={ultima}
+                                    anterior={
+                                        historial.length > 1
+                                            ? historial[historial.length - 2]
+                                            : null
+                                    }
+                                />
+                            </div>
+                        </section>
+                    </main>,
+                    document.body
+                )}
         </div>
     );
 };

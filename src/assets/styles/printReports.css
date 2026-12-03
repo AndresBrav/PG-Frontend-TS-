@@ -1,11 +1,17 @@
 .solo-impresion,
 .estudiantes-tabla-impresion,
 .reporte-solo-impresion,
-.reporte-tabla-impresion {
+.reporte-tabla-impresion,
+.informe-ejecucion-impresion {
     display: none;
 }
 
 @media print {
+    @page ejecucion {
+        size: A4 landscape;
+        margin: 0;
+    }
+
     @page {
         size: A4 portrait;
         margin: 0;
@@ -42,7 +48,11 @@
     body[data-seccion-reporte-impresion="entregas-ejercicio"]
         .reporte-seccion-entregas-ejercicio-impresion,
     body[data-seccion-reporte-impresion="entregas-ejercicio"]
-        .reporte-seccion-entregas-ejercicio-impresion * {
+        .reporte-seccion-entregas-ejercicio-impresion *,
+    body[data-seccion-reporte-impresion="ejecucion"]
+        .informe-ejecucion-impresion,
+    body[data-seccion-reporte-impresion="ejecucion"]
+        .informe-ejecucion-impresion * {
         visibility: visible !important;
     }
 
@@ -211,5 +221,136 @@
     .estudiantes-reporte-impresion th:last-child,
     .estudiantes-reporte-impresion td:last-child {
         text-align: right !important;
+    }
+
+    body[data-seccion-reporte-impresion="ejecucion"]
+        .informe-ejecucion-impresion {
+        page: ejecucion;
+        display: block !important;
+        position: absolute !important;
+        top: 0 !important;
+        left: 0 !important;
+        width: 100% !important;
+        box-sizing: border-box !important;
+        margin: 0 !important;
+        padding: 10mm !important;
+        background: #fff !important;
+        color: #111 !important;
+        font-family: Arial, sans-serif !important;
+        font-size: 9pt !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+    }
+
+    .informe-ejecucion-impresion *,
+    .informe-ejecucion-impresion *::before,
+    .informe-ejecucion-impresion *::after {
+        box-shadow: none !important;
+        text-shadow: none !important;
+        animation: none !important;
+        transition: none !important;
+    }
+
+    .informe-ejecucion-portada {
+        margin-bottom: 12px !important;
+    }
+
+    .informe-ejecucion-impresion h1 {
+        margin: 0 0 5px !important;
+        color: #111 !important;
+        font-size: 20pt !important;
+    }
+
+    .informe-ejecucion-impresion h2 {
+        margin: 12px 0 8px !important;
+        color: #111 !important;
+        font-size: 14pt !important;
+        break-after: avoid !important;
+        page-break-after: avoid !important;
+    }
+
+    .informe-ejecucion-impresion h3 {
+        margin: 0 0 6px !important;
+        color: #111 !important;
+        font-size: 10pt !important;
+        break-after: avoid !important;
+        page-break-after: avoid !important;
+    }
+
+    .informe-ejecucion-impresion p {
+        margin: 3px 0 8px !important;
+    }
+
+    .informe-ejecucion-traza {
+        break-after: page !important;
+        page-break-after: always !important;
+    }
+
+    .informe-ejecucion-tabla-contenedor,
+    .informe-ejecucion-impresion [style*="overflow"] {
+        overflow: visible !important;
+        max-height: none !important;
+    }
+
+    .informe-ejecucion-impresion table {
+        width: 100% !important;
+        border-collapse: collapse !important;
+        table-layout: auto !important;
+        font-size: 7pt !important;
+    }
+
+    .informe-ejecucion-impresion thead {
+        display: table-header-group !important;
+    }
+
+    .informe-ejecucion-impresion th,
+    .informe-ejecucion-impresion td {
+        border: 1px solid #555 !important;
+        padding: 3px 4px !important;
+        background: #fff !important;
+        color: #111 !important;
+        text-align: left !important;
+        vertical-align: top !important;
+        overflow-wrap: anywhere !important;
+    }
+
+    .informe-ejecucion-impresion th {
+        background: #eee !important;
+        font-weight: 700 !important;
+    }
+
+    .informe-ejecucion-impresion tr,
+    .informe-ejecucion-grafico {
+        break-inside: avoid !important;
+        page-break-inside: avoid !important;
+    }
+
+    .informe-ejecucion-paso {
+        margin: 0 0 10px !important;
+        padding: 8px !important;
+        border: 1px solid #bbb !important;
+        border-radius: 6px !important;
+        break-inside: avoid !important;
+        page-break-inside: avoid !important;
+    }
+
+    .informe-ejecucion-instruccion {
+        font-family: monospace !important;
+        overflow-wrap: anywhere !important;
+    }
+
+    .informe-ejecucion-graficos {
+        break-before: page !important;
+        page-break-before: always !important;
+    }
+
+    .informe-ejecucion-grafico {
+        margin: 0 0 14px !important;
+        padding: 8px !important;
+        border: 1px solid #bbb !important;
+    }
+
+    .informe-ejecucion-impresion svg {
+        max-width: 100% !important;
     }
 }
