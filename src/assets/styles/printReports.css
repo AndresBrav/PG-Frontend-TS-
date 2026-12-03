@@ -373,6 +373,13 @@
         overflow-wrap: anywhere !important;
     }
 
+    .informe-ejecucion-acceso-arreglo {
+        margin-top: 2px !important;
+        color: #555 !important;
+        font-size: 6pt !important;
+        white-space: normal !important;
+    }
+
     .informe-ejecucion-graficos {
         break-before: page !important;
         page-break-before: always !important;

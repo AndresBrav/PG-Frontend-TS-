@@ -2306,6 +2306,30 @@ const PanelVariablesEjecucion = ({
                                                         ]
                                                     )
                                                 );
+                                                const accesosDeFila = Array.from(
+                                                    new Set(
+                                                        capturaDe.instruccion?.match(
+                                                            /[A-Za-zÀ-ÿ_][A-Za-zÀ-ÿ0-9_]*\s*\[\s*[^\]]+?\s*\]/g
+                                                        ) ?? []
+                                                    )
+                                                ).flatMap((expresion) => {
+                                                    const acceso =
+                                                        evaluarAccesoArreglo(
+                                                            expresion,
+                                                            capturaDe.variables
+                                                        );
+                                                    return acceso?.valorCelda !==
+                                                        null &&
+                                                        acceso?.valorCelda !==
+                                                            undefined
+                                                        ? [
+                                                              {
+                                                                  expresion,
+                                                                  ...acceso,
+                                                              },
+                                                          ]
+                                                        : [];
+                                                });
                                                 return (
                                                     <tr
                                                         key={`${capturaDe.paso}-${indice}`}
@@ -2338,6 +2362,18 @@ const PanelVariablesEjecucion = ({
                                                                 ) {
                                                                     return null;
                                                                 }
+                                                                const accesosVariable =
+                                                                    accesosDeFila.filter(
+                                                                        (
+                                                                            acceso
+                                                                        ) =>
+                                                                            normVar(
+                                                                                acceso.nombreArr
+                                                                            ) ===
+                                                                            normVar(
+                                                                                nombre
+                                                                            )
+                                                                    );
                                                                 return (
                                                                     <td
                                                                         key={
@@ -2350,6 +2386,33 @@ const PanelVariablesEjecucion = ({
                                                                                   variable
                                                                               )
                                                                             : '—'}
+                                                                        {accesosVariable.map(
+                                                                            (
+                                                                                acceso
+                                                                            ) => (
+                                                                                <div
+                                                                                    className="informe-ejecucion-acceso-arreglo"
+                                                                                    key={`${acceso.celdaConcreta}-${acceso.expresion}`}
+                                                                                >
+                                                                                    ↳{' '}
+                                                                                    {
+                                                                                        acceso.expresion
+                                                                                    }
+                                                                                    {acceso.expresion !==
+                                                                                        acceso.celdaConcreta &&
+                                                                                        `[${acceso.celdaConcreta.replace(
+                                                                                            /^[^[]*\[(.*)\]$/,
+                                                                                            '$1'
+                                                                                        )}]`}
+                                                                                    :{' '}
+                                                                                    <strong>
+                                                                                        {
+                                                                                            acceso.valorCelda
+                                                                                        }
+                                                                                    </strong>
+                                                                                </div>
+                                                                            )
+                                                                        )}
                                                                     </td>
                                                                 );
                                                             }
@@ -2364,14 +2427,19 @@ const PanelVariablesEjecucion = ({
                                                                     return null;
                                                                 }
                                                                 const acceso =
-                                                                    evaluarAccesoArreglo(
-                                                                        nombre,
-                                                                        capturaDe.variables
+                                                                    accesosDeFila.find(
+                                                                        (item) =>
+                                                                            item.expresion.replace(
+                                                                                /\s+/g,
+                                                                                ''
+                                                                            ) ===
+                                                                            nombre
                                                                     );
                                                                 const indiceAcceso =
-                                                                    acceso?.celdaConcreta.match(
-                                                                        /\[([^\]]+)\]$/
-                                                                    )?.[1];
+                                                                    acceso?.celdaConcreta.replace(
+                                                                        /^[^[]*\[(.*)\]$/,
+                                                                        '$1'
+                                                                    );
                                                                 return (
                                                                     <td
                                                                         key={
@@ -2380,8 +2448,9 @@ const PanelVariablesEjecucion = ({
                                                                     >
                                                                         {acceso?.valorCelda ??
                                                                             '—'}
-                                                                        {indiceAcceso
-                                                                            ? ` [${indiceAcceso}]`
+                                                                        {acceso &&
+                                                                        indiceAcceso
+                                                                            ? `[${indiceAcceso}]`
                                                                             : ''}
                                                                     </td>
                                                                 );
