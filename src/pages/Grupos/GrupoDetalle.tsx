@@ -83,7 +83,7 @@ const GrupoDetalle = () => {
                 ]);
                 const rank = await obtenerRankingGrupoEstudiante(
                     claveAcceso,
-                    id,
+                    id
                 );
                 setRanking(rank.ranking);
             }
@@ -93,13 +93,13 @@ const GrupoDetalle = () => {
             setTemarioActivo((anterior) =>
                 anterior && listaTemarios.some((t) => t.id === anterior)
                     ? anterior
-                    : (listaTemarios[0]?.id ?? null),
+                    : (listaTemarios[0]?.id ?? null)
             );
         } catch (error) {
             if (esErrorDeSesion(error)) return;
             const mensaje = obtenerMensajeError(
                 error,
-                'No se pudo cargar el grupo',
+                'No se pudo cargar el grupo'
             );
             await Swal.fire({ icon: 'error', title: 'Error', text: mensaje });
             navigate('/grupos');
@@ -119,7 +119,7 @@ const GrupoDetalle = () => {
             temarioActivo === null
                 ? ejercicios
                 : ejercicios.filter((e) => e.temario_id === temarioActivo),
-        [ejercicios, temarioActivo],
+        [ejercicios, temarioActivo]
     );
 
     if (!usuario || !id) return null;
@@ -144,7 +144,7 @@ const GrupoDetalle = () => {
             const temario = await crearTemarioGrupo(
                 claveAcceso,
                 id,
-                nuevoTemario.trim(),
+                nuevoTemario.trim()
             );
             setTemarios((prev) => [...prev, temario]);
             setTemarioActivo(temario.id);
@@ -152,7 +152,7 @@ const GrupoDetalle = () => {
         } catch (error) {
             const mensaje = obtenerMensajeError(
                 error,
-                'No se pudo crear el temario',
+                'No se pudo crear el temario'
             );
             await Swal.fire({ icon: 'error', title: 'Error', text: mensaje });
         }
@@ -169,9 +169,7 @@ const GrupoDetalle = () => {
             confirmButtonText: 'Guardar',
             cancelButtonText: 'Cancelar',
             inputValidator: (v) =>
-                v && v.trim().length >= 2
-                    ? undefined
-                    : 'Mínimo 2 caracteres',
+                v && v.trim().length >= 2 ? undefined : 'Mínimo 2 caracteres',
         });
 
         if (!value) return;
@@ -180,10 +178,7 @@ const GrupoDetalle = () => {
             await renombrarTemarioGrupo(claveAcceso, temario.id, value.trim());
             void cargar();
         } catch (error) {
-            const mensaje = obtenerMensajeError(
-                error,
-                'No se pudo renombrar',
-            );
+            const mensaje = obtenerMensajeError(error, 'No se pudo renombrar');
             await Swal.fire({ icon: 'error', title: 'Error', text: mensaje });
         }
     };
@@ -209,7 +204,7 @@ const GrupoDetalle = () => {
         } catch (error) {
             const mensaje = obtenerMensajeError(
                 error,
-                'No se pudo eliminar el temario',
+                'No se pudo eliminar el temario'
             );
             await Swal.fire({ icon: 'error', title: 'Error', text: mensaje });
         }
@@ -238,7 +233,7 @@ const GrupoDetalle = () => {
         } catch (error) {
             const mensaje = obtenerMensajeError(
                 error,
-                'No se pudo eliminar el ejercicio',
+                'No se pudo eliminar el ejercicio'
             );
             await Swal.fire({ icon: 'error', title: 'Error', text: mensaje });
         }
@@ -308,7 +303,9 @@ const GrupoDetalle = () => {
                         <>
                             <input
                                 value={nuevoTemario}
-                                onChange={(e) => setNuevoTemario(e.target.value)}
+                                onChange={(e) =>
+                                    setNuevoTemario(e.target.value)
+                                }
                                 onKeyDown={(e) => {
                                     if (e.key === 'Enter') {
                                         e.preventDefault();
@@ -324,10 +321,10 @@ const GrupoDetalle = () => {
                                     <button
                                         onClick={() => {
                                             const temario = temarios.find(
-                                                (t) =>
-                                                    t.id === temarioActivo,
+                                                (t) => t.id === temarioActivo
                                             );
-                                            if (temario) void renombrar(temario);
+                                            if (temario)
+                                                void renombrar(temario);
                                         }}
                                         className="rounded-full bg-white/10 px-3 py-1.5 text-xs text-gray-300 hover:bg-white/20"
                                     >
@@ -336,8 +333,7 @@ const GrupoDetalle = () => {
                                     <button
                                         onClick={() => {
                                             const temario = temarios.find(
-                                                (t) =>
-                                                    t.id === temarioActivo,
+                                                (t) => t.id === temarioActivo
                                             );
                                             if (temario)
                                                 void borrarTemario(temario);
@@ -405,7 +401,7 @@ const GrupoDetalle = () => {
                                             type="button"
                                             onClick={() =>
                                                 setEjercicioParaAsignar(
-                                                    ejercicio,
+                                                    ejercicio
                                                 )
                                             }
                                             className="rounded-xl border border-white/15 px-4 py-2 text-sm text-white hover:bg-white/10"
@@ -462,8 +458,7 @@ const GrupoDetalle = () => {
                                             to={`/grupos/${id}/ejercicios/${ejercicio.id}/${ejercicio.tipo === 'diagrama' ? 'diagrama' : 'pseudocodigo'}`}
                                             className="rounded-xl bg-[#FF7C02] px-4 py-2 text-center text-sm font-semibold text-black hover:brightness-110"
                                         >
-                                            {ejercicio.mi_entrega
-                                                ?.completado
+                                            {ejercicio.mi_entrega?.completado
                                                 ? 'Ver de nuevo'
                                                 : ejercicio.vencido
                                                   ? 'Ver (vencido)'
@@ -531,7 +526,6 @@ const GrupoDetalle = () => {
                         )}
                     </div>
                 </div>
-
             </div>
             {esProfesor && ejercicioParaAsignar && claveAcceso && id && (
                 <EditarAsignacionEjercicioModal
@@ -573,9 +567,9 @@ const EditarAsignacionEjercicioModal = ({
     const [estudiantes, setEstudiantes] = useState<
         OpcionEstudianteAsignacion[]
     >([]);
-    const [asignacion, setAsignacion] = useState<
-        'todos' | 'seleccionados'
-    >(asignacionInicial);
+    const [asignacion, setAsignacion] = useState<'todos' | 'seleccionados'>(
+        asignacionInicial
+    );
     const [estudiantesSeleccionados, setEstudiantesSeleccionados] = useState<
         number[]
     >(ejercicio.estudiantes_asignados_ids ?? []);
@@ -614,13 +608,13 @@ const EditarAsignacionEjercicioModal = ({
                 if (!activo) return;
                 setEstudiantes(
                     [...opciones.values()].sort((a, b) =>
-                        a.username.localeCompare(b.username, 'es'),
-                    ),
+                        a.username.localeCompare(b.username, 'es')
+                    )
                 );
                 setEstudiantesSeleccionados(
                     asignacionInicial === 'todos'
                         ? grupo.estudiantes.map((estudiante) => estudiante.id)
-                        : (ejercicio.estudiantes_asignados_ids ?? []),
+                        : (ejercicio.estudiantes_asignados_ids ?? [])
                 );
             } catch (error) {
                 if (!activo) return;
@@ -629,7 +623,7 @@ const EditarAsignacionEjercicioModal = ({
                     title: 'No se pudo cargar la asignación',
                     text: obtenerMensajeError(
                         error,
-                        'No se pudo cargar la lista de estudiantes',
+                        'No se pudo cargar la lista de estudiantes'
                     ),
                 });
                 onClose();
@@ -642,13 +636,7 @@ const EditarAsignacionEjercicioModal = ({
         return () => {
             activo = false;
         };
-    }, [
-        clave,
-        grupoId,
-        ejercicio,
-        asignacionInicial,
-        onClose,
-    ]);
+    }, [clave, grupoId, ejercicio, asignacionInicial, onClose]);
 
     const estudiantesFiltrados = estudiantes.filter((estudiante) => {
         const consulta = busqueda.trim().toLocaleLowerCase();
@@ -674,7 +662,9 @@ const EditarAsignacionEjercicioModal = ({
         }
 
         const idsActuales = new Set(
-            estudiantes.filter((estudiante) => estudiante.inscrito).map((e) => e.id),
+            estudiantes
+                .filter((estudiante) => estudiante.inscrito)
+                .map((e) => e.id)
         );
         const asignadosAntes =
             asignacionInicial === 'todos'
@@ -709,9 +699,7 @@ const EditarAsignacionEjercicioModal = ({
                 clave,
                 ejercicio.id,
                 asignacion,
-                asignacion === 'seleccionados'
-                    ? estudiantesSeleccionados
-                    : [],
+                asignacion === 'seleccionados' ? estudiantesSeleccionados : []
             );
             await Swal.fire({
                 icon: 'success',
@@ -727,7 +715,7 @@ const EditarAsignacionEjercicioModal = ({
                 title: 'No se pudo actualizar',
                 text: obtenerMensajeError(
                     error,
-                    'No se pudo cambiar la asignación del ejercicio',
+                    'No se pudo cambiar la asignación del ejercicio'
                 ),
             });
         } finally {
@@ -813,7 +801,9 @@ const EditarAsignacionEjercicioModal = ({
                         <input
                             type="search"
                             value={busqueda}
-                            onChange={(event) => setBusqueda(event.target.value)}
+                            onChange={(event) =>
+                                setBusqueda(event.target.value)
+                            }
                             placeholder="Buscar por nombre o código SIS"
                             aria-label="Buscar estudiantes asignables"
                             className="w-full rounded-xl border border-white/10 bg-black/30 px-4 py-2 text-white placeholder:text-gray-500 focus:border-[#FF7C02] focus:outline-none"
@@ -839,7 +829,7 @@ const EditarAsignacionEjercicioModal = ({
                                         <input
                                             type="checkbox"
                                             checked={estudiantesSeleccionados.includes(
-                                                estudiante.id,
+                                                estudiante.id
                                             )}
                                             onChange={(event) =>
                                                 setEstudiantesSeleccionados(
@@ -854,8 +844,8 @@ const EditarAsignacionEjercicioModal = ({
                                                             : actuales.filter(
                                                                   (id) =>
                                                                       id !==
-                                                                      estudiante.id,
-                                                              ),
+                                                                      estudiante.id
+                                                              )
                                                 )
                                             }
                                             className="accent-[#FF7C02]"
@@ -917,7 +907,7 @@ interface EstudianteConPuntos {
 
 const compararNombreEstudiante = (
     a: EstudianteConPuntos,
-    b: EstudianteConPuntos,
+    b: EstudianteConPuntos
 ): number =>
     a.username.localeCompare(b.username, 'es', { sensitivity: 'base' }) ||
     a.id - b.id;
@@ -951,7 +941,7 @@ export const EstudiantesListado = ({
                     title: 'Error',
                     text: obtenerMensajeError(
                         error,
-                        'No se pudo cargar la información del grupo',
+                        'No se pudo cargar la información del grupo'
                     ),
                 });
             } finally {
@@ -989,7 +979,7 @@ export const EstudiantesListado = ({
                 }
                 if (
                     codigos.some(
-                        (codigo) => !/^[A-Za-z0-9]{4,20}$/.test(codigo),
+                        (codigo) => !/^[A-Za-z0-9]{4,20}$/.test(codigo)
                     )
                 ) {
                     return 'Cada código SIS debe tener entre 4 y 20 caracteres alfanuméricos';
@@ -1010,7 +1000,7 @@ export const EstudiantesListado = ({
             resultados = await agregarEstudiantesPorCodigo(
                 claveAcceso,
                 grupoId,
-                codigos,
+                codigos
             );
         } catch (error) {
             if (esErrorDeSesion(error)) return;
@@ -1019,7 +1009,7 @@ export const EstudiantesListado = ({
                 title: 'No se pudieron agregar los estudiantes',
                 text: obtenerMensajeError(
                     error,
-                    'No se pudo completar la inscripción',
+                    'No se pudo completar la inscripción'
                 ),
             });
             return;
@@ -1042,7 +1032,7 @@ export const EstudiantesListado = ({
             .map(({ codigo, estado }) => `${codigo}: ${etiquetas[estado]}`)
             .join('\n');
         const todosAgregados = resultados.every(
-            ({ estado }) => estado === 'agregado',
+            ({ estado }) => estado === 'agregado'
         );
 
         await Swal.fire({
@@ -1057,7 +1047,7 @@ export const EstudiantesListado = ({
                 title: 'Inscripción realizada',
                 text: `No se pudo actualizar la lista: ${obtenerMensajeError(
                     errorRecarga,
-                    'error al recargar el grupo',
+                    'error al recargar el grupo'
                 )}`,
             });
         }
@@ -1066,7 +1056,7 @@ export const EstudiantesListado = ({
     if (cargando || !grupo) return null;
 
     const puntosPorEstudiante = new Map(
-        ranking.map((fila) => [fila.estudiante.id, fila.puntos]),
+        ranking.map((fila) => [fila.estudiante.id, fila.puntos])
     );
 
     return (
@@ -1089,7 +1079,8 @@ export const EstudiantesListado = ({
                 <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                     <div>
                         <h2 className="text-xl font-bold text-white">
-                            👥 Estudiantes inscritos ({grupo.estudiantes.length})
+                            👥 Estudiantes inscritos ({grupo.estudiantes.length}
+                            )
                         </h2>
                         <p className="mt-1 text-sm text-gray-400">
                             Busca por nombre o SIS y ordena por puntos o nombre.
@@ -1098,7 +1089,7 @@ export const EstudiantesListado = ({
                     <button
                         type="button"
                         onClick={() => setMostrarModalInscribir(true)}
-                        className="rounded-xl bg-[#FF7C02] px-4 py-2 text-sm font-bold text-black hover:brightness-110 transition"
+                        className="rounded-xl bg-[#FF7C02] px-4 py-2 text-sm font-bold text-white hover:brightness-110 transition"
                     >
                         + Inscribir estudiantes
                     </button>
@@ -1107,8 +1098,7 @@ export const EstudiantesListado = ({
                     nombreGrupo={grupo.nombre}
                     estudiantes={grupo.estudiantes.map((estudiante) => ({
                         ...estudiante,
-                        puntos:
-                            puntosPorEstudiante.get(estudiante.id) ?? 0,
+                        puntos: puntosPorEstudiante.get(estudiante.id) ?? 0,
                     }))}
                 />
             </section>
@@ -1120,7 +1110,9 @@ export const EstudiantesListado = ({
                     onCerrar={() => setMostrarModalInscribir(false)}
                     onExito={async () => {
                         try {
-                            setGrupo(await obtenerGrupoProfesor(claveAcceso, grupoId));
+                            setGrupo(
+                                await obtenerGrupoProfesor(claveAcceso, grupoId)
+                            );
                         } catch (e) {
                             console.error(e);
                         }
@@ -1143,14 +1135,10 @@ const TablaEstudiantesGrupo = ({
 
     const puestos = useMemo(() => {
         const ordenados = [...estudiantes].sort(
-            (a, b) =>
-                b.puntos - a.puntos || compararNombreEstudiante(a, b),
+            (a, b) => b.puntos - a.puntos || compararNombreEstudiante(a, b)
         );
         return new Map(
-            ordenados.map((estudiante, indice) => [
-                estudiante.id,
-                indice + 1,
-            ]),
+            ordenados.map((estudiante, indice) => [estudiante.id, indice + 1])
         );
     }, [estudiantes]);
 
@@ -1158,11 +1146,10 @@ const TablaEstudiantesGrupo = ({
         () =>
             [...estudiantes].sort((a, b) =>
                 orden === 'puntos'
-                    ? b.puntos - a.puntos ||
-                      compararNombreEstudiante(a, b)
-                    : compararNombreEstudiante(a, b),
+                    ? b.puntos - a.puntos || compararNombreEstudiante(a, b)
+                    : compararNombreEstudiante(a, b)
             ),
-        [estudiantes, orden],
+        [estudiantes, orden]
     );
 
     const estudiantesVisibles = useMemo(() => {
@@ -1172,7 +1159,7 @@ const TablaEstudiantesGrupo = ({
                 estudiante.username.toLocaleLowerCase().includes(consulta) ||
                 estudiante.codigo.toLocaleLowerCase().includes(consulta) ||
                 (estudiante.correo &&
-                    estudiante.correo.toLocaleLowerCase().includes(consulta)),
+                    estudiante.correo.toLocaleLowerCase().includes(consulta))
         );
     }, [busqueda, estudiantesOrdenados]);
 
@@ -1186,9 +1173,7 @@ const TablaEstudiantesGrupo = ({
                     {puestos.get(estudiante.id) ?? '—'}
                 </td>
                 <td className="px-4 py-3">{estudiante.username}</td>
-                <td className="px-4 py-3 text-gray-400">
-                    {estudiante.codigo}
-                </td>
+                <td className="px-4 py-3 text-gray-400">{estudiante.codigo}</td>
                 <td className="px-4 py-3 text-xs text-gray-400">
                     {estudiante.correo ?? '—'}
                 </td>
@@ -1237,7 +1222,7 @@ const TablaEstudiantesGrupo = ({
                             setOrden(
                                 event.target.value === 'nombre'
                                     ? 'nombre'
-                                    : 'puntos',
+                                    : 'puntos'
                             )
                         }
                         className="rounded-xl border border-white/10 bg-[#181818] px-3 py-2.5 text-white outline-none focus:border-[#FF7C02]"
@@ -1324,7 +1309,9 @@ export const EstudiantesListadoAdmin = ({ grupoId }: { grupoId: string }) => {
         const cargar = async () => {
             if (!claveAcceso) return;
             try {
-                setRanking(await obtenerRankingGrupoAdmin(claveAcceso, grupoId));
+                setRanking(
+                    await obtenerRankingGrupoAdmin(claveAcceso, grupoId)
+                );
             } catch (error) {
                 if (esErrorDeSesion(error)) return;
                 await Swal.fire({
@@ -1332,7 +1319,7 @@ export const EstudiantesListadoAdmin = ({ grupoId }: { grupoId: string }) => {
                     title: 'No se pudo cargar el grupo',
                     text: obtenerMensajeError(
                         error,
-                        'No se pudo cargar la lista de estudiantes',
+                        'No se pudo cargar la lista de estudiantes'
                     ),
                 });
                 navigate('/admin?tab=grupos');
